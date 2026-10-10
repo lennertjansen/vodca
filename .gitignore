@@ -1,10 +1,9 @@
-# Python-generated files
-__pycache__/
-*.py[oc]
-build/
+node_modules/
 dist/
-wheels/
-*.egg-info
+build/
+*.tsbuildinfo
+.DS_Store
 
-# Virtual environments
-.venv
+# Swift
+helper/.build/
+helper/.swiftpm/

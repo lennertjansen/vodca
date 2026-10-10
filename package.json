@@ -1,0 +1,19 @@
+{
+  "name": "vodca-workspace",
+  "private": true,
+  "packageManager": "pnpm@11.18.0",
+  "engines": {
+    "node": ">=26"
+  },
+  "scripts": {
+    "check": "biome check . && tsc -b",
+    "fix": "biome check --write .",
+    "test": "pnpm -r test",
+    "build:bin": "pnpm --filter vodca build:bin"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.5.15",
+    "bun": "1.4.2",
+    "typescript": "7.0.2"
+  }
+}
