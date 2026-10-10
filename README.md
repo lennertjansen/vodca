@@ -1,8 +1,6 @@
 # VoDCA
 
-Voice Daemon for Coding Agents. Reads coding agent replies aloud with ElevenLabs, and speaks any text I select, from any app.
-
-Status: early. Nothing usable yet.
+Voice Daemon for Coding Agents. Reads coding agent replies aloud with ElevenLabs, and speaks any selected text.
 
 ## Why
 
