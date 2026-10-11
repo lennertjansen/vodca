@@ -7,7 +7,7 @@ export interface AgentSpec {
   label: string;
   program: string[];
   logPath: string;
-  env?: Record<string, string>;
+  env?: Record<string, string> | undefined;
 }
 
 export function plistPath(label: string, home = homedir()): string {
