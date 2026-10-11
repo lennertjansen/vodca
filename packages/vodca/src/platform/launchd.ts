@@ -63,12 +63,32 @@ export function installAgent(spec: AgentSpec, home = homedir()): LaunchdResult {
   const path = plistPath(spec.label, home);
   mkdirSync(join(home, "Library", "LaunchAgents"), { recursive: true });
   const rendered = renderPlist(spec);
-  if (existsSync(path)) launchctl(["bootout", `${domain()}/${spec.label}`]);
+  if (launchctl(["print", `${domain()}/${spec.label}`]).status === 0) {
+    launchctl(["bootout", `${domain()}/${spec.label}`]);
+    waitUnloaded(spec.label);
+  }
   writeFileSync(path, rendered, { mode: 0o644 });
-  const r = launchctl(["bootstrap", domain(), path]);
+  let r = launchctl(["bootstrap", domain(), path]);
+  if (r.status !== 0) {
+    // bootout can still be settling; one retry after a short wait.
+    waitUnloaded(spec.label);
+    sleepMs(500);
+    r = launchctl(["bootstrap", domain(), path]);
+  }
   return r.status === 0
     ? { ok: true, message: `installed ${spec.label}` }
     : { ok: false, message: `launchctl bootstrap failed: ${r.out}` };
+}
+
+/** launchctl bootout returns before the job is gone. Poll until it is, up to 5 s. */
+function waitUnloaded(label: string): void {
+  const deadline = Date.now() + 5000;
+  while (Date.now() < deadline && launchctl(["print", `${domain()}/${label}`]).status === 0)
+    sleepMs(100);
+}
+
+function sleepMs(ms: number): void {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
 
 export function uninstallAgent(label: string, home = homedir()): LaunchdResult {
