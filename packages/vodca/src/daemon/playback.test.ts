@@ -34,10 +34,11 @@ const item = (text: string, id = "01ITEM"): Item => ({
   source: { session_id: null, prompt_id: null, cwd: null, host: null, app_bundle_id: null },
 });
 
-function setup(opts: { provider?: FakeProvider; sink?: FileSink | null; cacheDir?: string } = {}) {
+function setup(opts: { provider?: FakeProvider; noSink?: boolean; cacheDir?: string } = {}) {
   const state = new StateStore();
   const provider = opts.provider ?? new FakeProvider({ secondsPerChar: 0.01 });
-  const sink = opts.sink === undefined ? new FileSink() : opts.sink;
+  const sink = new FileSink();
+  const sinkOrNull: FileSink | null = opts.noSink ? null : sink;
   const cache = new SegmentCache(opts.cacheDir ?? mkdtempSync(join(dir, "cache-")));
   const usagePath = join(dir, `usage-${Math.random().toString(36).slice(2)}.jsonl`);
   const ctl = new PlaybackController({
@@ -46,7 +47,7 @@ function setup(opts: { provider?: FakeProvider; sink?: FileSink | null; cacheDir
     cache,
     usagePath,
     provider: () => provider,
-    sink: () => sink,
+    sink: () => sinkOrNull,
     voice: () => "v",
     model: () => "m",
   });
@@ -56,7 +57,7 @@ function setup(opts: { provider?: FakeProvider; sink?: FileSink | null; cacheDir
 const settle = () => new Promise((r) => setTimeout(r, 30));
 
 test("play without a sink fails with NoSinkError", async () => {
-  const { ctl } = setup({ sink: null });
+  const { ctl } = setup({ noSink: true });
   await assert.rejects(ctl.play(item("hello")), NoSinkError);
 });
 
