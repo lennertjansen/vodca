@@ -84,7 +84,7 @@ final class HelperClient {
             case "sink.flush": sink.flush()
             case "sink.pause": sink.pause()
             case "sink.resume": sink.resume()
-            case "sink.rate": sink.setRate(Float(params?["value"] as? Double ?? 1))
+            case "sink.rate": sink.setRate(params?["value"] as? Double ?? 1)
             default:
                 sink.close()
                 sinks[sid] = nil
