@@ -1,0 +1,92 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { after, before, test } from "node:test";
+import type { State } from "vodca-client";
+import { type Stub, startStub } from "../packages/vodca/src/synth/stub-server.ts";
+import { fixture, type Harness, startDaemon, waitFor } from "./harness.ts";
+import { connectTestSink, type TestSink } from "./test-sink.ts";
+
+let h: Harness;
+let stub: Stub;
+let sink: TestSink;
+before(async () => {
+  stub = await startStub({ secondsPerChar: 0.01 });
+  h = await startDaemon({ ELEVENLABS_API_KEY: "test-key", VODCA_ELEVENLABS_BASE_URL: stub.url });
+});
+after(async () => {
+  sink?.close();
+  await h.stop();
+  await stub.close();
+});
+
+const status = async () => JSON.parse((await h.runAsync(["status", "--json"])).stdout) as State;
+
+test("play with no sink connected fails cleanly", () => {
+  h.run(["hook", "claude-code"], fixture("hooks/claude-code/stop-ghostty.json"));
+  const r = h.run(["play"]);
+  assert.equal(r.code, 1);
+  assert.match(r.stderr, /no audio sink/);
+});
+
+test("helper registers as sink, play latest streams the reply through the stub provider", async () => {
+  sink = await connectTestSink(h.socket);
+  await waitFor(async () => (await status()).sink.connected);
+  const r = await h.runAsync(["play"]);
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stdout, /^playing 01/);
+  const stream = await waitFor(async () => {
+    const s = [...sink.streams.values()][0];
+    return s?.ended ? s : undefined;
+  });
+  assert.ok(stream.frames > 0);
+  assert.equal(stub.requests.length, 1, "short reply is one segment");
+  assert.match(stub.requests[0]?.text ?? "", /^I moved the parser/);
+  assert.doesNotMatch(stub.requests[0]?.text ?? "", /throw new Error/, "code block dropped");
+  assert.equal((await status()).playback.status, "playing");
+  const ledger = readFileSync(join(h.home, "usage.jsonl"), "utf8").trim().split("\n");
+  assert.equal(JSON.parse(ledger[0] ?? "{}").status, "ok");
+});
+
+test("pause, toggle, stop through the CLI and positions reach state", async () => {
+  const id = [...sink.streams.keys()][0];
+  assert.ok(id);
+  assert.match((await h.runAsync(["pause"])).stdout, /^playback\s+paused .*\(user\)/);
+  assert.match((await h.runAsync(["toggle"])).stdout, /^playback\s+playing/);
+  sink.advance(id, 2400);
+  await waitFor(async () => (await status()).playback.frame === 2400);
+  assert.ok((await status()).playback.offset_cp > 0);
+  assert.match((await h.runAsync(["stop"])).stdout, /^playback\s+idle/);
+  assert.ok(sink.calls.includes("sink.close"));
+});
+
+test("say speaks ad hoc text and replaying the same text costs no request", async () => {
+  const before = stub.requests.length;
+  const r = await h.runAsync(["say", "Hello from the command line."]);
+  assert.equal(r.code, 0, r.stderr);
+  await waitFor(async () => stub.requests.length === before + 1);
+  assert.equal(stub.requests.at(-1)?.text, "Hello from the command line.");
+  await waitFor(async () => [...sink.streams.values()].at(-1)?.ended);
+  await h.runAsync(["stop"]);
+  await h.runAsync(["say", "Hello from the command line."]);
+  await waitFor(async () => [...sink.streams.values()].at(-1)?.ended);
+  assert.equal(stub.requests.length, before + 1, "second play came from cache");
+});
+
+test("provider 401 lands in error state, visible in status", async () => {
+  stub.setFault("401");
+  await h.runAsync(["say", "This one will fail at the provider."]);
+  await waitFor(async () => (await status()).playback.status === "error");
+  assert.equal((await status()).playback.error?.code, "provider_auth");
+});
+
+test("sink disconnect while playing pauses with reason device", async () => {
+  await h.runAsync(["say", "A reply long enough to still be playing when the helper disappears."]);
+  await waitFor(async () => (await status()).playback.status === "playing");
+  sink.close();
+  await waitFor(async () => {
+    const s = await status();
+    return s.playback.status === "paused" && s.playback.paused_reason === "device";
+  });
+  assert.equal((await status()).sink.connected, false);
+});

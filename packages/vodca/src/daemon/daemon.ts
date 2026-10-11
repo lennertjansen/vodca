@@ -1,10 +1,19 @@
-import { ErrorCode, type ItemSummary } from "vodca-client";
+import { createHash } from "node:crypto";
+import { ErrorCode, type Item, type ItemSummary } from "vodca-client";
 import { ensureDir } from "../platform/fs.ts";
+import { elevenLabsKey } from "../platform/keychain.ts";
 import type { Logger } from "../platform/log.ts";
 import type { Paths } from "../platform/paths.ts";
+import { RemoteSink } from "../sink/remote-sink.ts";
+import type { Sink } from "../sink/sink.ts";
+import { SegmentCache } from "../synth/cache.ts";
+import { ElevenLabsProvider } from "../synth/elevenlabs.ts";
+import type { TtsProvider } from "../synth/provider.ts";
 import { VERSION } from "../version.ts";
+import { type Config, loadConfig } from "./config.ts";
 import { Inbox } from "./inbox.ts";
-import { RpcFault, RpcServer } from "./server.ts";
+import { NoSinkError, PlaybackController } from "./playback.ts";
+import { type Connection, RpcFault, RpcServer } from "./server.ts";
 import { Spool } from "./spool.ts";
 import { StateStore } from "./state.ts";
 
@@ -12,21 +21,35 @@ export interface DaemonOptions {
   paths: Paths;
   log: Logger;
   build?: string;
+  /** Test seam: replaces the ElevenLabs provider. */
+  provider?: TtsProvider;
+  env?: NodeJS.ProcessEnv;
 }
 
-/** Wires inbox, spool and the RPC server. Playback arrives in a later slice. */
+/** Wires config, inbox, spool, playback and the RPC server. */
 export class Daemon {
   readonly state = new StateStore();
   readonly inbox: Inbox;
   readonly spool: Spool;
   readonly server: RpcServer;
+  readonly playback: PlaybackController;
+  config: Config;
   private readonly log: Logger;
+  private readonly paths: Paths;
+  private readonly env: NodeJS.ProcessEnv;
+  private readonly injectedProvider: TtsProvider | undefined;
+  private provider: TtsProvider | null = null;
+  private sink: RemoteSink | null = null;
+  private sinkConn: Connection | null = null;
   private stopping: Promise<void> | null = null;
   private resolveStopped: (() => void) | null = null;
   readonly stopped: Promise<void>;
 
   constructor(opts: DaemonOptions) {
     this.log = opts.log;
+    this.paths = opts.paths;
+    this.env = opts.env ?? process.env;
+    this.injectedProvider = opts.provider;
     for (const dir of [
       opts.paths.spool,
       opts.paths.quarantine,
@@ -35,6 +58,9 @@ export class Daemon {
       opts.paths.logs,
     ])
       ensureDir(dir);
+    const loaded = loadConfig(opts.paths.config);
+    this.config = loaded.config;
+    for (const w of loaded.warnings) opts.log.warn(w);
     this.inbox = new Inbox({ dir: opts.paths.inbox, log: opts.log });
     this.spool = new Spool({
       dir: opts.paths.spool,
@@ -50,6 +76,16 @@ export class Daemon {
       log: opts.log,
       getState: () => this.state.get(),
     });
+    this.playback = new PlaybackController({
+      state: this.state,
+      log: opts.log,
+      cache: new SegmentCache(opts.paths.cache),
+      usagePath: opts.paths.usage,
+      provider: () => this.getProvider(),
+      sink: () => this.sink,
+      voice: () => this.config.tts.voice,
+      model: () => this.config.tts.model,
+    });
     this.stopped = new Promise((r) => {
       this.resolveStopped = r;
     });
@@ -57,6 +93,25 @@ export class Daemon {
     if (latest) this.state.update((s) => ({ ...s, latest_item_id: latest.id }));
     this.state.on("change", (s) => this.server.broadcast("state", s));
     this.registerMethods();
+  }
+
+  private getProvider(): TtsProvider {
+    if (this.injectedProvider) return this.injectedProvider;
+    if (this.provider) return this.provider;
+    const apiKey = elevenLabsKey(this.env);
+    if (!apiKey)
+      throw new RpcFault(
+        ErrorCode.providerAuth,
+        "no ElevenLabs API key: set ELEVENLABS_API_KEY or run vodca setup",
+      );
+    const opts = {
+      apiKey,
+      ...(this.env["VODCA_ELEVENLABS_BASE_URL"]
+        ? { baseUrl: this.env["VODCA_ELEVENLABS_BASE_URL"] }
+        : {}),
+    };
+    this.provider = new ElevenLabsProvider(opts);
+    return this.provider;
   }
 
   private registerMethods(): void {
@@ -67,16 +122,67 @@ export class Daemon {
       return { ok: true };
     });
     s.on("spool.poll", () => ({ ingested: this.spool.drain() }));
-    s.on("inbox.list", (p) => {
-      const limit =
-        typeof p === "object" && p && "limit" in p && typeof p.limit === "number" ? p.limit : 20;
-      return this.inbox.list(limit) satisfies ItemSummary[];
+    s.on("inbox.list", (p) => this.inbox.list(num(p, "limit") ?? 20) satisfies ItemSummary[]);
+    s.on("inbox.get", (p) => this.mustItem(str(p, "id")));
+    s.on("play", async (p) => {
+      const ref = str(p, "item") ?? "latest";
+      const item = ref === "latest" ? this.inbox.latest() : this.inbox.get(ref);
+      if (!item)
+        throw new RpcFault(
+          ErrorCode.noItem,
+          ref === "latest" ? "inbox is empty" : `no item ${ref}`,
+        );
+      await this.startPlayback(item, num(p, "segment") ?? 0);
+      return { item_id: item.id };
     });
-    s.on("inbox.get", (p) => {
-      const id = typeof p === "object" && p && "id" in p && typeof p.id === "string" ? p.id : null;
-      const item = id ? this.inbox.get(id) : undefined;
-      if (!item) throw new RpcFault(ErrorCode.noItem, `no item ${id}`);
-      return item;
+    s.on("speak", async (p) => {
+      const text = str(p, "text");
+      if (!text || text.trim() === "") throw new RpcFault(ErrorCode.invalidParams, "text required");
+      const source = (typeof p === "object" && p && "source" in p ? p.source : null) as {
+        kind?: string;
+        app_bundle_id?: string;
+      } | null;
+      const kind = source?.kind === "selection" ? "selection" : "manual";
+      const item = this.inbox.add({
+        kind,
+        agent: kind,
+        text: text.trim(),
+        text_hash: createHash("sha256").update(text.trim()).digest("hex"),
+        source: {
+          session_id: null,
+          prompt_id: null,
+          cwd: null,
+          host: null,
+          app_bundle_id: source?.app_bundle_id ?? null,
+        },
+      });
+      const target = item ?? this.inbox.latest();
+      if (!target) throw new RpcFault(ErrorCode.internal, "could not store item");
+      await this.startPlayback(target, 0);
+      return { item_id: target.id };
+    });
+    s.on("pause", async () => {
+      await this.playback.pause();
+      return this.state.get();
+    });
+    s.on("resume", async () => {
+      await this.playback.resume();
+      return this.state.get();
+    });
+    s.on("toggle", async () => {
+      await this.playback.toggle();
+      return this.state.get();
+    });
+    s.on("stop", async () => {
+      await this.playback.stop();
+      return this.state.get();
+    });
+    s.on("sink.register", (_p, conn) => this.registerSink(conn));
+    s.on("sink.position", (p, conn) => {
+      this.sinkNotification(conn, "sink.position", p);
+    });
+    s.on("sink.state", (p, conn) => {
+      this.sinkNotification(conn, "sink.state", p);
     });
     s.on("shutdown", () => {
       setTimeout(() => void this.stop(), 10);
@@ -84,20 +190,83 @@ export class Daemon {
     });
   }
 
+  private async startPlayback(item: Item, segment: number): Promise<void> {
+    try {
+      await this.playback.play(item, segment);
+    } catch (e) {
+      if (e instanceof NoSinkError)
+        throw new RpcFault(ErrorCode.noSink, "no audio sink connected, is vodca-helper running?");
+      throw e;
+    }
+  }
+
+  private registerSink(conn: Connection): { ok: true } {
+    if (this.sink) {
+      this.log.warn("sink replaced", { previous: this.sink.client, next: conn.client });
+      this.sink.emit("gone");
+    }
+    const sink = new RemoteSink(conn.client ?? "unknown", conn.link);
+    sink.once("gone", () => {
+      if (this.sink === sink) {
+        this.sink = null;
+        this.sinkConn = null;
+        this.state.update((s) => ({ ...s, sink: { connected: false, client: null } }));
+        this.log.info("sink disconnected", { client: sink.client });
+      }
+    });
+    this.sink = sink;
+    this.sinkConn = conn;
+    this.state.update((s) => ({ ...s, sink: { connected: true, client: sink.client } }));
+    this.log.info("sink registered", { client: sink.client });
+    return { ok: true };
+  }
+
+  private sinkNotification(conn: Connection, method: string, params: unknown): void {
+    if (!this.sink || conn !== this.sinkConn) return;
+    this.sink.handle(method, params);
+  }
+
+  private mustItem(id: string | null): Item {
+    const item = id ? this.inbox.get(id) : undefined;
+    if (!item) throw new RpcFault(ErrorCode.noItem, `no item ${id}`);
+    return item;
+  }
+
+  currentSink(): Sink | null {
+    return this.sink;
+  }
+
   async start(): Promise<void> {
     await this.server.listen();
     this.spool.start();
-    this.log.info("daemon started", { version: VERSION, items: this.inbox.size() });
+    this.log.info("daemon started", {
+      version: VERSION,
+      items: this.inbox.size(),
+      config: this.paths.config,
+    });
   }
 
   stop(): Promise<void> {
     if (this.stopping) return this.stopping;
     this.stopping = (async () => {
       this.log.info("daemon stopping");
+      await this.playback.stop().catch(() => {});
       this.spool.stop();
       await this.server.close();
       this.resolveStopped?.();
     })();
     return this.stopping;
   }
+}
+
+function str(p: unknown, key: string): string | null {
+  if (typeof p !== "object" || p === null) return null;
+  const v = (p as Record<string, unknown>)[key];
+  return typeof v === "string" ? v : null;
+}
+
+function num(p: unknown, key: string): number | null {
+  if (typeof p !== "object" || p === null) return null;
+  const v = (p as Record<string, unknown>)[key];
+  return typeof v === "number" && Number.isFinite(v) ? v : null;
 }

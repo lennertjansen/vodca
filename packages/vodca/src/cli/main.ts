@@ -1,17 +1,23 @@
 #!/usr/bin/env node
 import { existsSync } from "node:fs";
-import { connect, type ItemSummary, type State } from "vodca-client";
+import { connect, type ItemSummary, RpcFailure, type State } from "vodca-client";
 import { Daemon } from "../daemon/daemon.ts";
 import { createLogger, levelFromEnv } from "../platform/log.ts";
 import { resolvePaths } from "../platform/paths.ts";
 import { VERSION } from "../version.ts";
-import { runHook } from "./hook.ts";
+import { readAll, runHook } from "./hook.ts";
+
+const readStdin = () =>
+  process.stdin.isTTY ? Promise.resolve("") : readAll(process.stdin, 1024 * 1024);
 
 const USAGE = `usage:
   vodca hook <agent>            spool a hook payload from stdin
-  vodca daemon run|stop|status  foreground daemon, or control a running one
+  vodca say [text]  (pour)      speak text from the argument or stdin
+  vodca play [id|latest]        play an inbox item
+  vodca pause | resume | toggle | stop
   vodca status [--json]         daemon state
   vodca inbox [n]               newest items
+  vodca daemon run|stop|status  foreground daemon, or control a running one
   vodca version`;
 
 const out = (s: string) => process.stdout.write(`${s}\n`);
@@ -58,6 +64,42 @@ export async function main(argv: string[]): Promise<number> {
         );
       return 0;
     }
+    case "play": {
+      const c = await client();
+      if (!c) return 1;
+      const r = await rpc(c, "play", { item: rest[0] ?? "latest" });
+      c.close();
+      if (!r.ok) return 1;
+      out(`playing ${(r.value as { item_id: string }).item_id}`);
+      return 0;
+    }
+    case "say":
+    case "pour": {
+      const text = rest.length ? rest.join(" ") : await readStdin();
+      if (!text.trim()) {
+        err("vodca say: no text");
+        return 2;
+      }
+      const c = await client();
+      if (!c) return 1;
+      const r = await rpc(c, "speak", { text, source: { kind: "manual" } });
+      c.close();
+      if (!r.ok) return 1;
+      out(`playing ${(r.value as { item_id: string }).item_id}`);
+      return 0;
+    }
+    case "pause":
+    case "resume":
+    case "toggle":
+    case "stop": {
+      const c = await client();
+      if (!c) return 1;
+      const r = await rpc(c, cmd);
+      c.close();
+      if (!r.ok) return 1;
+      out(formatState(r.value as State));
+      return 0;
+    }
     case "version":
     case "--version":
       out(`vodca ${VERSION}`);
@@ -65,6 +107,15 @@ export async function main(argv: string[]): Promise<number> {
     default:
       err(USAGE);
       return 2;
+  }
+
+  async function rpc(c: Awaited<ReturnType<typeof connect>>, method: string, params?: unknown) {
+    try {
+      return { ok: true as const, value: await c.request(method, params) };
+    } catch (e) {
+      err(e instanceof RpcFailure ? e.message : String(e));
+      return { ok: false as const };
+    }
   }
 
   async function client() {
