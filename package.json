@@ -8,7 +8,7 @@
   "scripts": {
     "check": "biome check . && tsc -b",
     "fix": "biome check --write .",
-    "test": "pnpm -r test",
+    "test": "pnpm -r --filter '!vodca-e2e' test",
     "build:bin": "pnpm --filter vodca build:bin",
     "e2e": "pnpm build:bin && pnpm --filter vodca-e2e test"
   },
