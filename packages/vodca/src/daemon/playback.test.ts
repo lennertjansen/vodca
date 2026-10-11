@@ -152,3 +152,34 @@ test("a new play replaces the current one", async () => {
   assert.equal(state.get().playback.item_id, "01B");
   assert.equal(state.get().playback.status, "playing");
 });
+
+test("seek backwards refeeds from the target without new requests, forward into unsynthesized text synthesizes", async () => {
+  const text = distinct(60);
+  const { ctl, provider, sink, state } = setup();
+  await ctl.play(item(text));
+  await settle();
+  const s = ctl.current();
+  assert.ok(s);
+  sink.advance(s.id, 5000); // into segment 0
+  await settle();
+  const before = provider.requests.length;
+  await ctl.seek({ bySeconds: -2 });
+  await settle();
+  assert.equal(provider.requests.length, before, "rewind is free");
+  assert.ok(sink.calls.includes(`flush ${s.id}`));
+  assert.equal(state.get().playback.segment, 0);
+  await ctl.seek({ segment: 5 });
+  await settle();
+  assert.ok(provider.requests.length > before, "jumping ahead synthesizes the target segment");
+  assert.equal(provider.requests.at(-1)?.text.startsWith("Sentence number"), true);
+  assert.equal(state.get().playback.segment, 5);
+});
+
+test("rate forwards to the sink and lands in state", async () => {
+  const { ctl, sink, state } = setup();
+  await ctl.play(item("Rate test sentence."));
+  await settle();
+  await ctl.rate(1.5);
+  assert.equal(state.get().playback.rate, 1.5);
+  assert.ok(sink.calls.some((c) => c.startsWith("rate ") && c.endsWith(" 1.5")));
+});

@@ -16,6 +16,8 @@ const USAGE = `usage:
   vodca say [text]  (pour)      speak text from the argument or stdin
   vodca play [id|latest]        play an inbox item
   vodca pause | resume | toggle | stop
+  vodca seek <+s|-s|seg:N>       rewind or forward by seconds, or jump to a segment
+  vodca rate <0.75..2.0>
   vodca status [--json]         daemon state
   vodca inbox [n]               newest items
   vodca daemon run|stop|status
@@ -116,6 +118,39 @@ export async function main(argv: string[]): Promise<number> {
       c.close();
       if (!r.ok) return 1;
       out(`playing ${(r.value as { item_id: string }).item_id}`);
+      return 0;
+    }
+    case "seek": {
+      const arg = rest[0] ?? "";
+      const params = /^seg:(\d+)$/.test(arg)
+        ? { segment: Number(arg.slice(4)) }
+        : /^[+-]?\d+(\.\d+)?$/.test(arg)
+          ? { by_seconds: Number(arg) }
+          : null;
+      if (!params) {
+        err("vodca seek: expected +10, -10 or seg:3");
+        return 2;
+      }
+      const c = await client();
+      if (!c) return 1;
+      const r = await rpc(c, "seek", params);
+      c.close();
+      if (!r.ok) return 1;
+      out(formatState(r.value as State));
+      return 0;
+    }
+    case "rate": {
+      const value = Number(rest[0]);
+      if (!Number.isFinite(value)) {
+        err("vodca rate: expected a number like 1.5");
+        return 2;
+      }
+      const c = await client();
+      if (!c) return 1;
+      const r = await rpc(c, "rate", { value });
+      c.close();
+      if (!r.ok) return 1;
+      out(formatState(r.value as State));
       return 0;
     }
     case "pause":

@@ -12,7 +12,7 @@ import type { TtsProvider } from "../synth/provider.ts";
 import { VERSION } from "../version.ts";
 import { type Config, loadConfig } from "./config.ts";
 import { Inbox } from "./inbox.ts";
-import { NoSinkError, PlaybackController } from "./playback.ts";
+import { InvalidPositionError, NoSinkError, PlaybackController } from "./playback.ts";
 import { type Connection, RpcFault, RpcServer } from "./server.ts";
 import { Spool } from "./spool.ts";
 import { StateStore } from "./state.ts";
@@ -182,6 +182,30 @@ export class Daemon {
     });
     s.on("stop", async () => {
       await this.playback.stop();
+      return this.state.get();
+    });
+    s.on("seek", async (p) => {
+      const bySeconds = num(p, "by_seconds");
+      const segment = num(p, "segment");
+      const offsetCp = num(p, "offset_cp");
+      try {
+        await this.playback.seek({
+          ...(bySeconds !== null ? { bySeconds } : {}),
+          ...(segment !== null ? { segment } : {}),
+          ...(offsetCp !== null ? { offsetCp } : {}),
+        });
+      } catch (e) {
+        if (e instanceof InvalidPositionError)
+          throw new RpcFault(ErrorCode.invalidPosition, e.message);
+        throw e;
+      }
+      return this.state.get();
+    });
+    s.on("rate", async (p) => {
+      const value = num(p, "value");
+      if (value === null || value < 0.75 || value > 2)
+        throw new RpcFault(ErrorCode.invalidParams, "rate must be 0.75 to 2.0");
+      await this.playback.rate(value);
       return this.state.get();
     });
     s.on("sink.register", (_p, conn) => this.registerSink(conn));

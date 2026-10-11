@@ -27,6 +27,7 @@ interface SegmentAudio {
   startFrame: number;
   frames: number;
   alignment: Alignment | null;
+  pcm: Uint8Array;
 }
 
 interface Session {
@@ -39,6 +40,9 @@ interface Session {
   nextFrame: number;
   playheadSegment: number;
   done: boolean;
+  /** Bumped on every seek; a feeder loop exits when its generation is stale. */
+  gen: number;
+  feeding: Promise<void> | null;
 }
 
 /** Spec 06: owns the state machine, feeds the sink, drives lazy synthesis. */
@@ -78,6 +82,8 @@ export class PlaybackController {
       nextFrame: 0,
       playheadSegment: Math.min(startSegment, script.segments.length - 1),
       done: false,
+      gen: 0,
+      feeding: null,
     };
     this.session = session;
     this.o.state.update((s) => ({
@@ -90,7 +96,91 @@ export class PlaybackController {
       },
     }));
     await sink.open(session.id, SAMPLE_RATE);
-    void this.feed(session, session.playheadSegment);
+    session.feeding = this.feed(session, session.playheadSegment, session.gen);
+  }
+
+  /** Spec 06 seek: by seconds relative to the playhead, or to a segment and code point offset. */
+  async seek(target: { bySeconds?: number; segment?: number; offsetCp?: number }): Promise<void> {
+    const s = this.session;
+    if (!s || s.done) throw new InvalidPositionError("nothing is playing");
+    const pb = this.o.state.get().playback;
+    let frame: number;
+    let segment: number;
+    if (target.bySeconds !== undefined) {
+      frame = Math.max(0, pb.frame + Math.round(target.bySeconds * SAMPLE_RATE));
+      segment = segmentAt(s, frame);
+      if (segment < 0) {
+        segment = 0;
+        frame = 0;
+      }
+      const last = lastSynthesized(s);
+      if (last !== null && frame >= last.startFrame + last.frames) {
+        // beyond what exists: continue from the next unsynthesized segment
+        const next = s.segments.indexOf(null);
+        if (next < 0) {
+          frame = Math.max(0, last.startFrame + last.frames - 1);
+          segment = s.segments.length - 1;
+        } else {
+          await this.restartFeed(s, next, null);
+          return;
+        }
+      }
+    } else {
+      segment = Math.max(0, Math.min(s.script.segments.length - 1, target.segment ?? pb.segment));
+      const audio = s.segments[segment];
+      if (!audio) {
+        await this.restartFeed(s, segment, null);
+        return;
+      }
+      frame = audio.startFrame + frameForOffset(audio, target.offsetCp ?? 0);
+    }
+    await this.restartFeed(s, segment, frame);
+  }
+
+  async rate(value: number): Promise<void> {
+    const s = this.session;
+    if (s && !s.done) await s.sink.rate(s.id, value);
+    this.o.state.update((st) => ({ ...st, playback: { ...st.playback, rate: value } }));
+  }
+
+  /** Flush the sink and feed again from `frame` inside a synthesized segment, or from the start of an unsynthesized one. */
+  private async restartFeed(s: Session, segment: number, frame: number | null): Promise<void> {
+    s.gen++;
+    const gen = s.gen;
+    s.abort.abort();
+    s.abort = new AbortController();
+    await s.feeding?.catch(() => {});
+    if (s.done || gen !== s.gen) return;
+    await s.sink.flush(s.id);
+    s.playheadSegment = segment;
+    this.o.state.update((st) => ({
+      ...st,
+      playback: {
+        ...st.playback,
+        status: "loading",
+        segment,
+        frame: frame ?? st.playback.frame,
+        offset_cp: 0,
+        error: null,
+      },
+    }));
+    // Re-enqueue what already exists from the target onwards, then continue synthesizing.
+    let k = segment;
+    if (frame !== null) {
+      const first = s.segments[k];
+      if (first) {
+        const skip = (frame - first.startFrame) * 2;
+        await this.enqueueAll(s, frame, first.pcm.subarray(Math.max(0, skip)));
+        k++;
+        while (k < s.segments.length && s.segments[k]) {
+          const a = s.segments[k] as SegmentAudio;
+          await this.enqueueAll(s, a.startFrame, a.pcm);
+          k++;
+        }
+      }
+    }
+    if (gen !== s.gen || s.done) return;
+    s.feeding = this.feed(s, k, gen);
   }
 
   async pause(): Promise<void> {
@@ -144,19 +234,29 @@ export class PlaybackController {
   }
 
   /** Sequential feeder: synthesize or load each segment, enqueue, gate on the playhead for laziness. */
-  private async feed(session: Session, from: number): Promise<void> {
+  private async feed(session: Session, from: number, gen: number): Promise<void> {
     const prefetch = this.o.prefetch ?? 1;
     const segs = session.script.segments;
+    const stale = () => session.done || gen !== session.gen;
     try {
       for (let k = from; k < segs.length; k++) {
-        if (session.done) return;
-        if (k > from + prefetch) await this.waitForPlayhead(session, k - prefetch);
-        if (session.done) return;
+        if (stale()) return;
+        if (session.segments[k]) {
+          await this.enqueueAll(
+            session,
+            (session.segments[k] as SegmentAudio).startFrame,
+            (session.segments[k] as SegmentAudio).pcm,
+          );
+          continue;
+        }
+        if (k > session.playheadSegment + prefetch)
+          await this.waitForPlayhead(session, k - prefetch);
+        if (stale()) return;
         await this.produceSegment(session, k);
       }
-      if (!session.done) await session.sink.end(session.id);
+      if (!stale()) await session.sink.end(session.id);
     } catch (e) {
-      if (session.done) return;
+      if (stale()) return;
       const err = e instanceof ProviderError ? e : new ProviderError("error", String(e));
       this.o.log.error("synthesis failed", {
         item: session.item.id,
@@ -201,6 +301,7 @@ export class PlaybackController {
         startFrame,
         frames: cached.pcm.length / 2,
         alignment: cached.alignment,
+        pcm: cached.pcm,
       });
       this.o.log.debug("segment from cache", { item: session.item.id, segment: k });
       return;
@@ -214,7 +315,7 @@ export class PlaybackController {
     let status = "ok";
     try {
       for await (const chunk of stream) {
-        if (session.done) return;
+        if (session.done || session.abort.signal.aborted) return;
         if (chunk.alignment) {
           hasAlignment = true;
           alignment.chars.push(...chunk.alignment.chars);
@@ -249,6 +350,7 @@ export class PlaybackController {
       startFrame,
       frames: pcm.length / 2,
       alignment: hasAlignment ? alignment : null,
+      pcm,
     });
   }
 
@@ -270,16 +372,19 @@ export class PlaybackController {
 
   private waitForPlayhead(session: Session, segment: number): Promise<void> {
     if (session.playheadSegment >= segment) return Promise.resolve();
+    const signal = session.abort.signal;
+    if (signal.aborted) return Promise.resolve();
     return new Promise((resolve) => {
+      const finish = () => {
+        this.o.state.off("change", check);
+        signal.removeEventListener("abort", finish);
+        resolve();
+      };
       const check = () => {
-        if (session.done || session.playheadSegment >= segment) {
-          this.o.state.off("change", check);
-          session.abort.signal.removeEventListener("abort", check);
-          resolve();
-        }
+        if (session.done || session.playheadSegment >= segment) finish();
       };
       this.o.state.on("change", check);
-      session.abort.signal.addEventListener("abort", check, { once: true });
+      signal.addEventListener("abort", finish, { once: true });
     });
   }
 
@@ -354,6 +459,13 @@ export class PlaybackController {
   }
 }
 
+export class InvalidPositionError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "InvalidPositionError";
+  }
+}
+
 export class NoSinkError extends Error {
   constructor() {
     super("no audio sink connected");
@@ -380,6 +492,21 @@ function segmentAt(session: Session, frame: number): number {
     if (a && a.startFrame <= frame) found = i;
   }
   return found;
+}
+
+function lastSynthesized(session: Session): SegmentAudio | null {
+  for (let i = session.segments.length - 1; i >= 0; i--) {
+    const a = session.segments[i];
+    if (a) return a;
+  }
+  return null;
+}
+
+/** Frame within a segment for a code point offset, via alignment start times. */
+function frameForOffset(audio: SegmentAudio, offsetCp: number): number {
+  if (!audio.alignment || offsetCp <= 0) return 0;
+  const ms = audio.alignment.startMs[Math.min(offsetCp, audio.alignment.startMs.length - 1)] ?? 0;
+  return Math.min(audio.frames - 1, Math.round((ms / 1000) * SAMPLE_RATE));
 }
 
 function offsetInSegment(audio: SegmentAudio, frame: number): number {
