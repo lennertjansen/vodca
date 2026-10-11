@@ -1,4 +1,11 @@
 {
   "files": [],
-  "references": [{ "path": "packages/vodca" }]
+  "references": [
+    {
+      "path": "packages/client"
+    },
+    {
+      "path": "packages/vodca"
+    }
+  ]
 }
