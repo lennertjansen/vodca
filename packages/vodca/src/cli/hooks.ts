@@ -30,8 +30,10 @@ export function installClaudeCodeHook(
   settingsPath = CLAUDE_SETTINGS(),
 ): HookInstallResult {
   const settings = readSettings(settingsPath);
-  const hooks = (settings["hooks"] ??= {}) as Record<string, HookGroup[]>;
-  const stop = (hooks["Stop"] ??= []);
+  if (!settings["hooks"]) settings["hooks"] = {};
+  const hooks = settings["hooks"] as Record<string, HookGroup[]>;
+  if (!hooks["Stop"]) hooks["Stop"] = [];
+  const stop = hooks["Stop"];
   const command = `${quote(binPath)} hook claude-code`;
   for (const group of stop) {
     for (const entry of group.hooks ?? []) {
@@ -55,16 +57,17 @@ export function uninstallClaudeCodeHook(settingsPath = CLAUDE_SETTINGS()): HookI
   const settings = readSettings(settingsPath);
   const hooks = settings["hooks"] as Record<string, HookGroup[]> | undefined;
   const stop = hooks?.["Stop"];
-  if (!stop) return { changed: false, message: "no Claude Code hook installed" };
+  if (!hooks || !stop) return { changed: false, message: "no Claude Code hook installed" };
   let removed = 0;
   for (const group of stop) {
     const before = group.hooks.length;
     group.hooks = group.hooks.filter((e) => !isVodcaHook(e));
     removed += before - group.hooks.length;
   }
-  hooks!["Stop"] = stop.filter((g) => g.hooks.length > 0);
-  if (hooks!["Stop"].length === 0) delete hooks!["Stop"];
-  if (Object.keys(hooks!).length === 0) delete settings["hooks"];
+  const remaining = stop.filter((g) => g.hooks.length > 0);
+  if (remaining.length === 0) delete hooks["Stop"];
+  else hooks["Stop"] = remaining;
+  if (Object.keys(hooks).length === 0) delete settings["hooks"];
   if (removed === 0) return { changed: false, message: "no Claude Code hook installed" };
   writeSettings(settingsPath, settings);
   return { changed: true, message: "Claude Code hook removed" };
