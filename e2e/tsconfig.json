@@ -7,8 +7,5 @@
     "declaration": false,
     "rootDir": ".."
   },
-  "include": [
-    "*.ts",
-    "../packages/vodca/src/synth/stub-server.ts"
-  ]
+  "include": ["*.ts", "../packages/vodca/src/synth/stub-server.ts"]
 }

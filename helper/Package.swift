@@ -7,7 +7,14 @@ let package = Package(
     targets: [
         .executableTarget(
             name: "vodca-helper",
-            path: "Sources/VodcaHelper"
-        )
+            path: "Sources/VodcaHelper",
+            swiftSettings: [.swiftLanguageMode(.v5)]
+        ),
+        .testTarget(
+            name: "VodcaHelperTests",
+            dependencies: ["vodca-helper"],
+            path: "Tests/VodcaHelperTests",
+            swiftSettings: [.swiftLanguageMode(.v5)]
+        ),
     ]
 )

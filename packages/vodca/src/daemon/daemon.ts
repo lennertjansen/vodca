@@ -16,6 +16,7 @@ import { NoSinkError, PlaybackController } from "./playback.ts";
 import { type Connection, RpcFault, RpcServer } from "./server.ts";
 import { Spool } from "./spool.ts";
 import { StateStore } from "./state.ts";
+import { usageTotals } from "./usage.ts";
 
 export interface DaemonOptions {
   paths: Paths;
@@ -81,6 +82,7 @@ export class Daemon {
       log: opts.log,
       cache: new SegmentCache(opts.paths.cache),
       usagePath: opts.paths.usage,
+      onUsage: () => this.state.update((s) => ({ ...s, usage: usageTotals(opts.paths.usage) })),
       provider: () => this.getProvider(),
       sink: () => this.sink,
       voice: () => this.config.tts.voice,
@@ -90,7 +92,11 @@ export class Daemon {
       this.resolveStopped = r;
     });
     const latest = this.inbox.latest();
-    if (latest) this.state.update((s) => ({ ...s, latest_item_id: latest.id }));
+    this.state.update((s) => ({
+      ...s,
+      latest_item_id: latest?.id ?? null,
+      usage: usageTotals(opts.paths.usage),
+    }));
     this.state.on("change", (s) => this.server.broadcast("state", s));
     this.registerMethods();
   }
@@ -158,6 +164,7 @@ export class Daemon {
       });
       const target = item ?? this.inbox.latest();
       if (!target) throw new RpcFault(ErrorCode.internal, "could not store item");
+      this.state.update((s) => ({ ...s, latest_item_id: target.id }));
       await this.startPlayback(target, 0);
       return { item_id: target.id };
     });

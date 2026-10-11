@@ -6,6 +6,7 @@ import { createLogger, levelFromEnv } from "../platform/log.ts";
 import { resolvePaths } from "../platform/paths.ts";
 import { VERSION } from "../version.ts";
 import { readAll, runHook } from "./hook.ts";
+import { daemonCommand, doctorChecks, helperCommand, hooksCommand } from "./manage.ts";
 
 const readStdin = () =>
   process.stdin.isTTY ? Promise.resolve("") : readAll(process.stdin, 1024 * 1024);
@@ -17,7 +18,11 @@ const USAGE = `usage:
   vodca pause | resume | toggle | stop
   vodca status [--json]         daemon state
   vodca inbox [n]               newest items
-  vodca daemon run|stop|status  foreground daemon, or control a running one
+  vodca daemon run|stop|status
+  vodca daemon install|uninstall|start|restart     launchd agent
+  vodca helper install [--bin path]|uninstall|start|stop|status
+  vodca hooks install|uninstall|status claude-code
+  vodca doctor
   vodca version`;
 
 const out = (s: string) => process.stdout.write(`${s}\n`);
@@ -40,8 +45,33 @@ export async function main(argv: string[]): Promise<number> {
       }
       return 0;
     }
-    case "daemon":
-      return daemon(rest[0]);
+    case "daemon": {
+      const code = daemonCommand(rest[0], paths, { out, err });
+      return code === 2 ? daemon(rest[0]) : code;
+    }
+    case "helper": {
+      const code = helperCommand(rest[0], rest.slice(1), paths, { out, err });
+      if (code === 2) err(USAGE);
+      return code;
+    }
+    case "hooks": {
+      const code = hooksCommand(rest[0], rest[1], { out, err });
+      if (code === 2) err(USAGE);
+      return code;
+    }
+    case "doctor": {
+      let reachable = false;
+      let sinkConnected = false;
+      try {
+        const c = await connect(paths.socket, { client: "cli", version: VERSION, timeoutMs: 1000 });
+        reachable = true;
+        sinkConnected = c.hello.state.sink.connected;
+        c.close();
+      } catch {}
+      const checks = doctorChecks(paths, reachable, sinkConnected);
+      for (const c of checks) out(`${c.ok ? "ok  " : "FAIL"}  ${c.name.padEnd(18)} ${c.detail}`);
+      return checks.every((c) => c.ok) ? 0 : 1;
+    }
     case "status": {
       const c = await client();
       if (!c) return 1;

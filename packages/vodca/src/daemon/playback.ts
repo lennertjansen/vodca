@@ -13,6 +13,7 @@ export interface PlaybackOptions {
   log: Logger;
   cache: SegmentCache;
   usagePath: string;
+  onUsage?: () => void;
   provider: () => TtsProvider;
   sink: () => Sink | null;
   voice: () => string;
@@ -346,6 +347,7 @@ export class PlaybackController {
   private ledger(entry: Record<string, unknown>): void {
     try {
       appendFileSync(this.o.usagePath, `${JSON.stringify(entry)}\n`, { mode: 0o600 });
+      this.o.onUsage?.();
     } catch (e) {
       this.o.log.warn("usage ledger write failed", { error: String(e) });
     }
