@@ -41,7 +41,7 @@ export function installClaudeCodeHook(
         if (entry.command === command)
           return { changed: false, message: "Claude Code hook already installed" };
         entry.command = command;
-        entry.async = undefined;
+        delete entry.async;
         writeSettings(settingsPath, settings);
         return { changed: true, message: `Claude Code hook updated to ${binPath}` };
       }
