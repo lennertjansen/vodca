@@ -5,16 +5,8 @@ let package = Package(
     name: "VodcaHelper",
     platforms: [.macOS(.v14)],
     targets: [
-        .target(
-            name: "CStretch",
-            path: "Sources/CStretch",
-            exclude: ["vendor/LICENSE-signalsmith-stretch.txt", "vendor/LICENSE-signalsmith-linear.txt"],
-            cxxSettings: [.define("SIGNALSMITH_USE_ACCELERATE")],
-            linkerSettings: [.linkedFramework("Accelerate")]
-        ),
         .executableTarget(
             name: "vodca-helper",
-            dependencies: ["CStretch"],
             path: "Sources/VodcaHelper",
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
@@ -24,6 +16,5 @@ let package = Package(
             path: "Tests/VodcaHelperTests",
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
-    ],
-    cxxLanguageStandard: .cxx17
+    ]
 )
