@@ -15,8 +15,8 @@ export interface Stub {
     text: string;
     model: string;
     voice: string;
-    previousText?: string;
-    nextText?: string;
+    previousText: string | undefined;
+    nextText: string | undefined;
   }[];
   setFault(f: Fault): void;
   close(): Promise<void>;
