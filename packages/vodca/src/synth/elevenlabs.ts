@@ -99,7 +99,7 @@ export class ElevenLabsProvider implements TtsProvider {
         for (;;) {
           clearTimeout(timer);
           timer = setTimeout(() => ctrl.abort(new Error("idle timeout")), o.idleTimeoutMs);
-          let read: ReadableStreamReadResult<Uint8Array>;
+          let read: Awaited<ReturnType<typeof reader.read>>;
           try {
             read = await reader.read();
           } catch (e) {
