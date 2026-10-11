@@ -18,6 +18,16 @@ importers:
         specifier: 7.0.2
         version: 7.0.2
 
+  e2e:
+    dependencies:
+      vodca-client:
+        specifier: workspace:*
+        version: link:../packages/client
+    devDependencies:
+      '@types/node':
+        specifier: ^26.0.0
+        version: 26.6.4
+
   packages/client:
     dependencies:
       zod:

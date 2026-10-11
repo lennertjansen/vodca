@@ -6,6 +6,9 @@
     },
     {
       "path": "packages/vodca"
+    },
+    {
+      "path": "e2e"
     }
   ]
 }

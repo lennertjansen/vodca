@@ -9,7 +9,8 @@
     "check": "biome check . && tsc -b",
     "fix": "biome check --write .",
     "test": "pnpm -r test",
-    "build:bin": "pnpm --filter vodca build:bin"
+    "build:bin": "pnpm --filter vodca build:bin",
+    "e2e": "pnpm build:bin && pnpm --filter vodca-e2e test"
   },
   "devDependencies": {
     "@biomejs/biome": "2.5.15",

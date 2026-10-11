@@ -1,0 +1,88 @@
+import { type ChildProcess, spawn, spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { type Client, connect } from "vodca-client";
+
+/** Path of the compiled binary under test. Override with VODCA_BIN. */
+export const BIN = resolve(
+  process.env["VODCA_BIN"] ?? join(import.meta.dirname, "..", "dist", "vodca"),
+);
+export const FIXTURES = join(import.meta.dirname, "..", "fixtures");
+
+export interface Harness {
+  home: string;
+  socket: string;
+  daemon: ChildProcess;
+  log(): string;
+  run(args: string[], stdin?: string): { code: number; stdout: string; stderr: string; ms: number };
+  client(): Promise<Client>;
+  stop(): Promise<void>;
+}
+
+export async function startDaemon(): Promise<Harness> {
+  if (!existsSync(BIN)) throw new Error(`binary missing: ${BIN}, run pnpm build:bin`);
+  const home = mkdtempSync(join(tmpdir(), "vodca-e2e-"));
+  const env = { ...process.env, VODCA_HOME: home, VODCA_LOG: "debug" };
+  let log = "";
+  const daemon = spawn(BIN, ["daemon", "run"], { env, stdio: ["ignore", "pipe", "pipe"] });
+  daemon.stderr?.on("data", (c: Buffer) => {
+    log += c.toString();
+  });
+  daemon.stdout?.on("data", (c: Buffer) => {
+    log += c.toString();
+  });
+  const socket = join(home, "vodcad.sock");
+  const deadline = Date.now() + 5000;
+  while (!existsSync(socket)) {
+    if (Date.now() > deadline) throw new Error(`daemon did not come up:\n${log}`);
+    await new Promise((r) => setTimeout(r, 25));
+  }
+  return {
+    home,
+    socket,
+    daemon,
+    log: () => log,
+    run(args, stdin) {
+      const t = performance.now();
+      const r = spawnSync(BIN, args, { env, input: stdin ?? "", encoding: "utf8" });
+      return {
+        code: r.status ?? -1,
+        stdout: r.stdout,
+        stderr: r.stderr,
+        ms: performance.now() - t,
+      };
+    },
+    client: () => connect(socket, { client: "test", version: "0" }),
+    async stop() {
+      const c = await connect(socket, { client: "test", version: "0" }).catch(() => null);
+      if (c) {
+        await c.request("shutdown").catch(() => {});
+        c.close();
+      }
+      await new Promise<void>((r) => {
+        if (daemon.exitCode !== null) return r();
+        daemon.once("exit", () => r());
+        setTimeout(() => {
+          daemon.kill("SIGKILL");
+          r();
+        }, 3000);
+      });
+      rmSync(home, { recursive: true, force: true });
+    },
+  };
+}
+
+export function fixture(rel: string): string {
+  return readFileSync(join(FIXTURES, rel), "utf8");
+}
+
+export async function waitFor<T>(fn: () => Promise<T | undefined | false>, ms = 3000): Promise<T> {
+  const deadline = Date.now() + ms;
+  for (;;) {
+    const v = await fn();
+    if (v) return v;
+    if (Date.now() > deadline) throw new Error("timeout waiting for condition");
+    await new Promise((r) => setTimeout(r, 25));
+  }
+}

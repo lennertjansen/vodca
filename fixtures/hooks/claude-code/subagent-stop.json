@@ -1,0 +1,16 @@
+{
+  "session_id": "8f0e38c3-0000-4000-8000-000000000001",
+  "prompt_id": "a1d0c6e8-0000-4000-8000-000000000004",
+  "transcript_path": "/Users/me/.claude/projects/-Users-me-code-x/8f0e38c3.jsonl",
+  "cwd": "/Users/me/code/x",
+  "permission_mode": "default",
+  "effort": "high",
+  "hook_event_name": "SubagentStop",
+  "stop_hook_active": false,
+  "agent_id": "sub-1",
+  "agent_type": "Explore",
+  "agent_transcript_path": "/Users/me/.claude/projects/-Users-me-code-x/sub-1.jsonl",
+  "last_assistant_message": "Found three call sites.",
+  "background_tasks": [],
+  "session_crons": []
+}
