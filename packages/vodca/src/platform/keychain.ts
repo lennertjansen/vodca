@@ -20,12 +20,3 @@ export function elevenLabsKey(env: NodeJS.ProcessEnv = process.env): string | nu
   const key = r.stdout.trim();
   return key ? key : null;
 }
-
-export function storeElevenLabsKey(key: string): boolean {
-  const r = spawnSync(
-    "/usr/bin/security",
-    ["add-generic-password", "-s", KEYCHAIN_SERVICE, "-a", KEYCHAIN_ACCOUNT, "-w", key, "-U"],
-    { encoding: "utf8", timeout: 5000 },
-  );
-  return r.status === 0;
-}

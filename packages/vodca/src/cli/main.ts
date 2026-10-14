@@ -182,6 +182,7 @@ export async function main(argv: string[]): Promise<number> {
         const stop = () => void d.stop();
         process.on("SIGINT", stop);
         process.on("SIGTERM", stop);
+        process.on("SIGHUP", () => d.reload());
         await d.stopped;
         return 0;
       }

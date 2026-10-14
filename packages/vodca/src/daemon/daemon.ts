@@ -6,7 +6,6 @@ import { acquireLock } from "../platform/lock.ts";
 import type { Logger } from "../platform/log.ts";
 import type { Paths } from "../platform/paths.ts";
 import { RemoteSink } from "../sink/remote-sink.ts";
-import type { Sink } from "../sink/sink.ts";
 import { buildScript } from "../speech/script.ts";
 import { SegmentCache } from "../synth/cache.ts";
 import { ElevenLabsProvider } from "../synth/elevenlabs.ts";
@@ -299,8 +298,16 @@ export class Daemon {
     return item;
   }
 
-  currentSink(): Sink | null {
-    return this.sink;
+  /**
+   * Spec 08: SIGHUP re-reads config. Playback continues; the provider is rebuilt on its next request
+   * so a changed key or base URL takes effect without dropping the current stream.
+   */
+  reload(): void {
+    const loaded = loadConfig(this.paths.config);
+    for (const w of loaded.warnings) this.log.warn(w);
+    this.config = loaded.config;
+    this.provider = null;
+    this.log.info("config reloaded", { config: this.paths.config });
   }
 
   /** Retention on an idle daemon, and keep latest_item_id pointing at something that exists. */

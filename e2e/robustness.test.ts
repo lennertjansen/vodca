@@ -268,3 +268,18 @@ test("inbox order is the same before and after a restart for same-millisecond ca
     rmSync(home, { recursive: true, force: true });
   }
 });
+
+test("SIGHUP reloads config instead of killing the daemon", async () => {
+  const h = await startDaemon();
+  try {
+    writeFileSync(join(h.home, "config.toml"), "[playback]\nskip_seconds = 20\n");
+    h.daemon.kill("SIGHUP");
+    await waitFor(async () => /config reloaded/.test(h.log()));
+    assert.equal(h.daemon.exitCode, null);
+    assert.equal(h.daemon.signalCode, null);
+    const c = await h.client();
+    c.close();
+  } finally {
+    await h.stop();
+  }
+});
