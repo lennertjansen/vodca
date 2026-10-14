@@ -14,8 +14,21 @@ pnpm check        # biome + tsc
 pnpm test         # unit and integration, node:test
 pnpm build:bin    # compiled vodca binary into dist/
 pnpm e2e          # builds, then black-box tests against dist/vodca
-cd helper && swift build
+cd helper && swift build && swift test
 ```
+
+## Running it for real from a checkout
+
+```sh
+pnpm build:bin                                  # dist/vodca
+helper=$(packaging/sign-helper.sh)              # release helper, Developer ID signed
+./dist/vodca daemon install
+./dist/vodca helper install --bin "$helper"
+./dist/vodca hooks install claude-code
+./dist/vodca doctor
+```
+
+The ElevenLabs key comes from `ELEVENLABS_API_KEY` or the Keychain item `vodca` / `elevenlabs`. Undo with the matching `uninstall` commands.
 
 ## Conventions
 

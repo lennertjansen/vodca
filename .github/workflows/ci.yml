@@ -28,5 +28,7 @@ jobs:
       - uses: actions/checkout@v5
       - run: swift build
         working-directory: helper
+      - run: swift test
+        working-directory: helper
       - run: .build/debug/vodca-helper version
         working-directory: helper

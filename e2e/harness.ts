@@ -1,5 +1,5 @@
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { type Client, connect } from "vodca-client";
@@ -16,14 +16,23 @@ export interface Harness {
   daemon: ChildProcess;
   log(): string;
   run(args: string[], stdin?: string): { code: number; stdout: string; stderr: string; ms: number };
+  /** Async variant for tests that host a sink in-process: spawnSync would block the sink's replies. */
+  runAsync(
+    args: string[],
+    stdin?: string,
+  ): Promise<{ code: number; stdout: string; stderr: string }>;
   client(): Promise<Client>;
   stop(): Promise<void>;
 }
 
-export async function startDaemon(): Promise<Harness> {
+export async function startDaemon(
+  extraEnv: Record<string, string> = {},
+  configToml = "",
+): Promise<Harness> {
   if (!existsSync(BIN)) throw new Error(`binary missing: ${BIN}, run pnpm build:bin`);
   const home = mkdtempSync(join(tmpdir(), "vodca-e2e-"));
-  const env = { ...process.env, VODCA_HOME: home, VODCA_LOG: "debug" };
+  if (configToml) writeFileSync(join(home, "config.toml"), configToml);
+  const env = { ...process.env, VODCA_HOME: home, VODCA_LOG: "debug", ...extraEnv };
   let log = "";
   const daemon = spawn(BIN, ["daemon", "run"], { env, stdio: ["ignore", "pipe", "pipe"] });
   daemon.stderr?.on("data", (c: Buffer) => {
@@ -52,6 +61,21 @@ export async function startDaemon(): Promise<Harness> {
         stderr: r.stderr,
         ms: performance.now() - t,
       };
+    },
+    runAsync(args, stdin) {
+      return new Promise((resolve) => {
+        const p = spawn(BIN, args, { env, stdio: ["pipe", "pipe", "pipe"] });
+        let stdout = "";
+        let stderr = "";
+        p.stdout.on("data", (c: Buffer) => {
+          stdout += c.toString();
+        });
+        p.stderr.on("data", (c: Buffer) => {
+          stderr += c.toString();
+        });
+        p.on("close", (code) => resolve({ code: code ?? -1, stdout, stderr }));
+        p.stdin.end(stdin ?? "");
+      });
     },
     client: () => connect(socket, { client: "test", version: "0" }),
     async stop() {

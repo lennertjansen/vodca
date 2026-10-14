@@ -1,21 +1,38 @@
-import { ErrorCode, type ItemSummary } from "vodca-client";
+import { createHash } from "node:crypto";
+import { type Anchor, ErrorCode, type Item, type ItemSummary } from "vodca-client";
 import { ensureDir } from "../platform/fs.ts";
+import { elevenLabsKey } from "../platform/keychain.ts";
 import { acquireLock } from "../platform/lock.ts";
 import type { Logger } from "../platform/log.ts";
 import type { Paths } from "../platform/paths.ts";
+import { RemoteSink } from "../sink/remote-sink.ts";
+import { renderedOf } from "../speech/chars.ts";
+import { buildScript } from "../speech/script.ts";
+import { SegmentCache } from "../synth/cache.ts";
+import { ElevenLabsProvider } from "../synth/elevenlabs.ts";
+import type { TtsProvider } from "../synth/provider.ts";
 import { VERSION } from "../version.ts";
+import { type Config, loadConfig } from "./config.ts";
 import { Inbox } from "./inbox.ts";
-import { RpcFault, RpcServer } from "./server.ts";
+import { NoSinkError, PlaybackController } from "./playback.ts";
+import { type Connection, RpcFault, RpcServer } from "./server.ts";
 import { Spool } from "./spool.ts";
 import { StateStore } from "./state.ts";
+import { Synthesizer } from "./synthesizer.ts";
+import { usageTotals } from "./usage.ts";
 
 export interface DaemonOptions {
   paths: Paths;
   log: Logger;
   build?: string;
+  /** Test seam: replaces the ElevenLabs provider. */
+  provider?: TtsProvider;
+  env?: NodeJS.ProcessEnv;
   /** Spec 01: hourly. Tests shorten it. */
   maintenanceIntervalMs?: number;
   inboxMaxAgeDays?: number;
+  /** Test seam: shorter backoff than spec 05's 0.5/1/2/4 s. */
+  retryDelaysMs?: number[];
 }
 
 export class DaemonAlreadyRunning extends Error {
@@ -27,13 +44,22 @@ export class DaemonAlreadyRunning extends Error {
   }
 }
 
-/** Wires inbox, spool and the RPC server. Playback arrives in a later slice. */
+/** Wires config, inbox, spool, playback and the RPC server. */
 export class Daemon {
   readonly state = new StateStore();
   readonly inbox: Inbox;
   readonly spool: Spool;
   readonly server: RpcServer;
+  readonly playback: PlaybackController;
+  readonly synth: Synthesizer;
+  config: Config;
   private readonly log: Logger;
+  private readonly paths: Paths;
+  private readonly env: NodeJS.ProcessEnv;
+  private readonly injectedProvider: TtsProvider | undefined;
+  private provider: TtsProvider | null = null;
+  private sink: RemoteSink | null = null;
+  private sinkConn: Connection | null = null;
   private readonly releaseLock: () => void;
   private readonly maintenanceIntervalMs: number;
   private maintenance: NodeJS.Timeout | null = null;
@@ -43,6 +69,9 @@ export class Daemon {
 
   constructor(opts: DaemonOptions) {
     this.log = opts.log;
+    this.paths = opts.paths;
+    this.env = opts.env ?? process.env;
+    this.injectedProvider = opts.provider;
     // Ownership first: nothing mutable is loaded unless this process is the only daemon for the root.
     const lock = acquireLock(opts.paths.lock);
     if (!lock.ok) throw new DaemonAlreadyRunning(lock.pid);
@@ -56,6 +85,9 @@ export class Daemon {
       opts.paths.logs,
     ])
       ensureDir(dir);
+    const loaded = loadConfig(opts.paths.config);
+    this.config = loaded.config;
+    for (const w of loaded.warnings) opts.log.warn(w);
     this.inbox = new Inbox({
       dir: opts.paths.inbox,
       log: opts.log,
@@ -75,13 +107,59 @@ export class Daemon {
       log: opts.log,
       getState: () => this.state.get(),
     });
+    this.synth = new Synthesizer({
+      cache: new SegmentCache(opts.paths.cache),
+      log: opts.log,
+      usagePath: opts.paths.usage,
+      onUsage: () => this.state.update((s) => ({ ...s, usage: usageTotals(opts.paths.usage) })),
+      provider: () => this.getProvider(),
+      voice: () => this.config.tts.voice,
+      model: () => this.config.tts.model,
+      dailyBudget: () => this.config.limits.daily_char_budget,
+      usage: () => this.state.get().usage,
+      ...(opts.retryDelaysMs ? { retryDelaysMs: opts.retryDelaysMs } : {}),
+    });
+    this.playback = new PlaybackController({
+      state: this.state,
+      log: opts.log,
+      synth: this.synth,
+      sink: () => this.sink,
+      getItem: (id) => this.inbox.get(id),
+      maxItemChars: () => this.config.limits.max_item_chars,
+      onPosition: (p) => this.server.broadcast("position", p),
+      persistAnchor: (id, a) => this.inbox.setLastPosition(id, a),
+    });
     this.stopped = new Promise((r) => {
       this.resolveStopped = r;
     });
     const latest = this.inbox.latest();
-    if (latest) this.state.update((s) => ({ ...s, latest_item_id: latest.id }));
+    if (latest?.last_position) this.playback.restoreAnchor(latest.id, latest.last_position);
+    this.state.update((s) => ({
+      ...s,
+      latest_item_id: latest?.id ?? null,
+      usage: usageTotals(opts.paths.usage),
+    }));
     this.state.on("change", (s) => this.server.broadcast("state", s));
     this.registerMethods();
+  }
+
+  private getProvider(): TtsProvider {
+    if (this.injectedProvider) return this.injectedProvider;
+    if (this.provider) return this.provider;
+    const apiKey = elevenLabsKey(this.env);
+    if (!apiKey)
+      throw new RpcFault(
+        ErrorCode.providerAuth,
+        "no ElevenLabs API key: set ELEVENLABS_API_KEY or run vodca setup",
+      );
+    const opts = {
+      apiKey,
+      ...(this.env["VODCA_ELEVENLABS_BASE_URL"]
+        ? { baseUrl: this.env["VODCA_ELEVENLABS_BASE_URL"] }
+        : {}),
+    };
+    this.provider = new ElevenLabsProvider(opts);
+    return this.provider;
   }
 
   private registerMethods(): void {
@@ -92,21 +170,161 @@ export class Daemon {
       return { ok: true };
     });
     s.on("spool.poll", () => ({ ingested: this.spool.drain() }));
-    s.on("inbox.list", (p) => {
-      const limit =
-        typeof p === "object" && p && "limit" in p && typeof p.limit === "number" ? p.limit : 20;
-      return this.inbox.list(limit) satisfies ItemSummary[];
-    });
+    s.on("inbox.list", (p) => this.inbox.list(num(p, "limit") ?? 20) satisfies ItemSummary[]);
     s.on("inbox.get", (p) => {
-      const id = typeof p === "object" && p && "id" in p && typeof p.id === "string" ? p.id : null;
-      const item = id ? this.inbox.get(id) : undefined;
-      if (!item) throw new RpcFault(ErrorCode.noItem, `no item ${id}`);
-      return item;
+      const item = this.mustItem(str(p, "id"));
+      return {
+        ...item,
+        script: buildScript(item.text, { maxChars: this.config.limits.max_item_chars }),
+      };
+    });
+    s.on("play", async (p) => {
+      const ref = str(p, "item") ?? "latest";
+      const item = ref === "latest" ? this.inbox.latest() : this.inbox.get(ref);
+      if (!item)
+        throw new RpcFault(
+          ErrorCode.noItem,
+          ref === "latest" ? "inbox is empty" : `no item ${ref}`,
+        );
+      const segment = num(p, "segment");
+      const offsetCp = num(p, "offset_cp");
+      let from: Anchor | undefined;
+      if (segment !== null) {
+        // Explicit position: item offset inside that segment, mapped to the segment's text.
+        const script = buildScript(item.text, { maxChars: this.config.limits.max_item_chars });
+        const seg = script.segments[segment];
+        if (!seg) throw new RpcFault(ErrorCode.invalidPosition, `no segment ${segment}`);
+        const item_cp = Math.max(
+          seg.src_start,
+          Math.min(offsetCp ?? seg.src_start, seg.src_end - 1),
+        );
+        const text_cp = offsetCp === null ? 0 : renderedOf(seg.spans, item_cp);
+        from = { segment, text_cp, offset_cp: offsetCp === null ? seg.src_start : item_cp };
+      } else {
+        // Spec 06: no explicit position resumes from the anchor when it belongs to this item.
+        from = this.playback.anchorFor(item.id) ?? undefined;
+      }
+      await this.startPlayback(item, from);
+      return { item_id: item.id };
+    });
+    s.on("speak", async (p) => {
+      const text = str(p, "text");
+      if (!text || text.trim() === "") throw new RpcFault(ErrorCode.invalidParams, "text required");
+      const source = (typeof p === "object" && p && "source" in p ? p.source : null) as {
+        kind?: string;
+        app_bundle_id?: string;
+      } | null;
+      const kind = source?.kind === "selection" ? "selection" : "manual";
+      // An explicit request always speaks its own text: never deduped, never another item.
+      const item = this.inbox.add(
+        {
+          kind,
+          agent: kind,
+          text: text.trim(),
+          text_hash: createHash("sha256").update(text.trim()).digest("hex"),
+          source: {
+            session_id: null,
+            prompt_id: null,
+            cwd: null,
+            host: null,
+            app_bundle_id: source?.app_bundle_id ?? null,
+          },
+        },
+        new Date(),
+        undefined,
+        { force: true },
+      );
+      if (!item) throw new RpcFault(ErrorCode.internal, "could not store item");
+      this.state.update((s) => ({ ...s, latest_item_id: item.id }));
+      await this.startPlayback(item);
+      return { item_id: item.id };
+    });
+    s.on("pause", async () => {
+      await this.playback.pause();
+      return this.state.get();
+    });
+    s.on("resume", async () => {
+      await this.playback.resume();
+      return this.state.get();
+    });
+    s.on("toggle", async () => {
+      const r = await this.playback.toggle();
+      if (r === "none") {
+        const latest = this.inbox.latest();
+        if (!latest) throw new RpcFault(ErrorCode.noItem, "inbox is empty");
+        await this.startPlayback(latest, this.playback.anchorFor(latest.id) ?? undefined);
+      }
+      return this.state.get();
+    });
+    s.on("stop", async () => {
+      await this.playback.stop();
+      return this.state.get();
+    });
+    s.on("sink.register", (_p, conn) => this.registerSink(conn));
+    s.on("sink.position", (p, conn) => {
+      this.sinkNotification(conn, "sink.position", p);
+    });
+    s.on("sink.state", (p, conn) => {
+      this.sinkNotification(conn, "sink.state", p);
     });
     s.on("shutdown", () => {
       setTimeout(() => void this.stop(), 10);
       return { ok: true };
     });
+  }
+
+  private async startPlayback(item: Item, from?: Anchor): Promise<void> {
+    try {
+      await this.playback.play(item, from);
+    } catch (e) {
+      if (e instanceof NoSinkError)
+        throw new RpcFault(ErrorCode.noSink, "no audio sink connected, is vodca-helper running?");
+      throw e;
+    }
+  }
+
+  private registerSink(conn: Connection): { ok: true } {
+    if (this.sink) {
+      this.log.warn("sink replaced", { previous: this.sink.client, next: conn.client });
+      this.sink.emit("gone");
+    }
+    const sink = new RemoteSink(conn.client ?? "unknown", conn.link);
+    sink.once("gone", () => {
+      if (this.sink === sink) {
+        this.sink = null;
+        this.sinkConn = null;
+        this.state.update((s) => ({ ...s, sink: { connected: false, client: null } }));
+        this.log.info("sink disconnected", { client: sink.client });
+      }
+    });
+    this.sink = sink;
+    this.sinkConn = conn;
+    this.state.update((s) => ({ ...s, sink: { connected: true, client: sink.client } }));
+    this.log.info("sink registered", { client: sink.client });
+    return { ok: true };
+  }
+
+  private sinkNotification(conn: Connection, method: string, params: unknown): void {
+    if (!this.sink || conn !== this.sinkConn) return;
+    this.sink.handle(method, params);
+  }
+
+  private mustItem(id: string | null): Item {
+    const item = id ? this.inbox.get(id) : undefined;
+    if (!item) throw new RpcFault(ErrorCode.noItem, `no item ${id}`);
+    return item;
+  }
+
+  /**
+   * Spec 08: SIGHUP re-reads config. Playback continues; the provider is rebuilt on its next request
+   * so a changed key or base URL takes effect without dropping the current stream.
+   */
+  reload(): void {
+    const loaded = loadConfig(this.paths.config);
+    for (const w of loaded.warnings) this.log.warn(w);
+    this.config = loaded.config;
+    this.provider = null;
+    this.log.info("config reloaded", { config: this.paths.config });
   }
 
   /** Retention on an idle daemon, and keep latest_item_id pointing at something that exists. */
@@ -126,13 +344,20 @@ export class Daemon {
     }
     this.spool.start();
     this.maintenance = setInterval(() => this.maintain(), this.maintenanceIntervalMs);
-    this.log.info("daemon started", { version: VERSION, items: this.inbox.size() });
+    this.log.info("daemon started", {
+      version: VERSION,
+      items: this.inbox.size(),
+      config: this.paths.config,
+    });
   }
 
   stop(): Promise<void> {
     if (this.stopping) return this.stopping;
     this.stopping = (async () => {
       this.log.info("daemon stopping");
+      const drained = this.synth.shutdown();
+      await this.playback.stop().catch(() => {});
+      await drained;
       this.spool.stop();
       if (this.maintenance) clearInterval(this.maintenance);
       await this.server.close();
@@ -141,4 +366,16 @@ export class Daemon {
     })();
     return this.stopping;
   }
+}
+
+function str(p: unknown, key: string): string | null {
+  if (typeof p !== "object" || p === null) return null;
+  const v = (p as Record<string, unknown>)[key];
+  return typeof v === "string" ? v : null;
+}
+
+function num(p: unknown, key: string): number | null {
+  if (typeof p !== "object" || p === null) return null;
+  const v = (p as Record<string, unknown>)[key];
+  return typeof v === "number" && Number.isFinite(v) ? v : null;
 }

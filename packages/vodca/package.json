@@ -10,12 +10,17 @@
   },
   "scripts": {
     "test": "node --test 'src/**/*.test.ts'",
-    "build:bin": "bun build --compile --outfile ../../dist/vodca src/cli/main.ts"
+    "build:bin": "bun build --compile --bytecode --outfile ../../dist/vodca src/cli/main.ts"
   },
   "devDependencies": {
+    "@types/mdast": "^4.0.4",
     "@types/node": "^26.0.0"
   },
   "dependencies": {
+    "mdast-util-from-markdown": "^2.1.0",
+    "mdast-util-gfm": "^3.1.0",
+    "micromark-extension-gfm": "^3.0.0",
+    "smol-toml": "^1.9.1",
     "ulid": "^3.0.2",
     "vodca-client": "workspace:*",
     "zod": "^4.6.5"

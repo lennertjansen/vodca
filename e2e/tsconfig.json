@@ -1,11 +1,11 @@
 {
   "extends": "../tsconfig.base.json",
   "compilerOptions": {
-    "rootDir": ".",
     "outDir": "dist",
     "noEmit": true,
     "composite": false,
-    "declaration": false
+    "declaration": false,
+    "rootDir": ".."
   },
-  "include": ["*.ts"]
+  "include": ["*.ts", "../packages/vodca/src/synth/stub-server.ts"]
 }

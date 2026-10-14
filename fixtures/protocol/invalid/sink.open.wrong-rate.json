@@ -1,0 +1,6 @@
+{
+  "jsonrpc": "2.0",
+  "id": 12,
+  "method": "sink.open",
+  "params": { "stream_id": "01ITEM-a1", "sample_rate": 44100, "channels": 1 }
+}
