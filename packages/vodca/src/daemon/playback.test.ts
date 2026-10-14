@@ -260,7 +260,14 @@ test("a needed request survives stop and is reused; replay comes from cache", as
   await a.play(it);
   await until(() => a.provider.requests.length >= 2);
   await a.ctl.stop();
-  await settle();
+  // Both requests keep running after stop; wait for them to land in the cache.
+  await until(() => {
+    try {
+      return readFileSync(a.usagePath, "utf8").trim().split("\n").length >= 2;
+    } catch {
+      return false;
+    }
+  });
   const ledger = readFileSync(a.usagePath, "utf8").trim().split("\n");
   assert.ok(
     ledger.every((l) => JSON.parse(l).status === "ok"),
