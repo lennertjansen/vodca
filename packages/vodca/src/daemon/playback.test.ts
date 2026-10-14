@@ -168,7 +168,7 @@ test("seek backwards refeeds from the target without new requests, forward into 
   const text = distinct(60);
   const { ctl, provider, sink, state } = setup();
   await ctl.play(item(text));
-  await settle();
+  await until(() => (ctl.current()?.segments[1] ?? null) !== null);
   const s = ctl.current();
   assert.ok(s);
   sink.advance(s.id, 5000); // into segment 0
@@ -180,7 +180,7 @@ test("seek backwards refeeds from the target without new requests, forward into 
   assert.ok(sink.calls.includes(`flush ${s.id}`));
   assert.equal(state.get().playback.segment, 0);
   await ctl.seek({ segment: 5 });
-  await settle();
+  await until(() => provider.requests.length > before);
   assert.ok(provider.requests.length > before, "jumping ahead synthesizes the target segment");
   assert.equal(provider.requests.at(-1)?.text.startsWith("Sentence number"), true);
   assert.equal(state.get().playback.segment, 5);
