@@ -4,6 +4,7 @@ import { join } from "node:path";
 export interface Paths {
   config: string;
   socket: string;
+  lock: string;
   spool: string;
   quarantine: string;
   inbox: string;
@@ -21,6 +22,7 @@ export function resolvePaths(env: NodeJS.ProcessEnv = process.env): Paths {
     return {
       config: join(home, "config.toml"),
       socket: socketPath(join(home, "vodcad.sock")),
+      lock: join(home, "vodcad.lock"),
       spool: join(home, "spool"),
       quarantine: join(home, "spool", "quarantine"),
       inbox: join(home, "inbox"),
@@ -34,6 +36,7 @@ export function resolvePaths(env: NodeJS.ProcessEnv = process.env): Paths {
   return {
     config: join(h, ".config", "vodca", "config.toml"),
     socket: socketPath(join(support, "vodcad.sock")),
+    lock: join(support, "vodcad.lock"),
     spool: join(support, "spool"),
     quarantine: join(support, "spool", "quarantine"),
     inbox: join(support, "inbox"),
