@@ -1,5 +1,5 @@
 // Regenerates protocol.schema.json from the zod schemas. Run: pnpm --filter vodca-client schema
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { z } from "zod";
 import { schemas } from "../src/protocol.ts";
 
@@ -13,8 +13,15 @@ const out = {
   title: "vodca protocol v1",
   $defs: defs,
 };
-writeFileSync(
-  new URL("../protocol.schema.json", import.meta.url),
-  `${JSON.stringify(out, null, 2)}\n`,
-);
-console.log(`wrote ${Object.keys(defs).length} definitions`);
+const text = `${JSON.stringify(out, null, 2)}\n`;
+const target = new URL("../protocol.schema.json", import.meta.url);
+if (process.argv.includes("--check")) {
+  if (readFileSync(target, "utf8") !== text) {
+    console.error("protocol.schema.json is stale: run pnpm --filter vodca-client schema");
+    process.exit(1);
+  }
+  console.log("protocol.schema.json is current");
+} else {
+  writeFileSync(target, text);
+  console.log(`wrote ${Object.keys(defs).length} definitions`);
+}
