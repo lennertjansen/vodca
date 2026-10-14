@@ -4,7 +4,7 @@ Voice Daemon for Coding Agents. Reads coding agent replies aloud with ElevenLabs
 
 ## Why
 
-I like hearing a reply before I read it. Claude Desktop and Substack have a play button, my terminal and editor don't. This fills that gap for Claude Code, Codex, OpenCode and Cursor, whether they run in Ghostty, Zed or Cursor.
+Sometimes I like to listen to a reply before reading it to get the big picture, like you can in Claude Desktop. This gives that same functionality to Claude Code, Codex, OpenCode and Cursor, whether you run in Ghostty, Zed, or Cursor.
 
 ## Shape
 
