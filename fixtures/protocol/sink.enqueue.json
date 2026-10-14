@@ -1,0 +1,6 @@
+{
+  "jsonrpc": "2.0",
+  "id": 8,
+  "method": "sink.enqueue",
+  "params": { "stream_id": "01ITEM-a1", "frame": 2400, "pcm_b64": "AAABAAIA" }
+}

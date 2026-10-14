@@ -20,13 +20,22 @@ export interface HookInstallResult {
   message: string;
 }
 
+/** Matches the compiled binary and the dev form (`node .../main.ts`), quoted or not. */
 export function isVodcaHook(entry: HookEntry): boolean {
-  return entry.type === "command" && /(^|\/)vodca"?\s+hook claude-code(\s|$)/.test(entry.command);
+  return (
+    entry.type === "command" &&
+    /(^|\/)(vodca|main\.ts)"?\s+hook\s+claude-code\s*$/.test(entry.command)
+  );
 }
 
 /** Spec 02: merge a Stop hook pointing at this binary into ~/.claude/settings.json. Idempotent, backs up. */
+/** The exact shell command a hook runs: each argument quoted on its own. */
+export function hookCommand(program: string[]): string {
+  return [...program, "hook", "claude-code"].map(quote).join(" ");
+}
+
 export function installClaudeCodeHook(
-  binPath: string,
+  program: string[],
   settingsPath = CLAUDE_SETTINGS(),
 ): HookInstallResult {
   const settings = readSettings(settingsPath);
@@ -34,16 +43,17 @@ export function installClaudeCodeHook(
   const hooks = settings["hooks"] as Record<string, HookGroup[]>;
   if (!hooks["Stop"]) hooks["Stop"] = [];
   const stop = hooks["Stop"];
-  const command = `${quote(binPath)} hook claude-code`;
+  const command = hookCommand(program);
   for (const group of stop) {
     for (const entry of group.hooks ?? []) {
       if (isVodcaHook(entry)) {
-        if (entry.command === command)
+        // Spec 02: synchronous. An async hook is killed when `claude -p` exits (S3).
+        if (entry.command === command && entry.async === undefined)
           return { changed: false, message: "Claude Code hook already installed" };
         entry.command = command;
         delete entry.async;
         writeSettings(settingsPath, settings);
-        return { changed: true, message: `Claude Code hook updated to ${binPath}` };
+        return { changed: true, message: `Claude Code hook updated: ${command}` };
       }
     }
   }

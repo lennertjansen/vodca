@@ -28,7 +28,12 @@ export class RemoteSink extends EventEmitter implements Sink {
       return true;
     }
     if (method === "sink.state") {
-      this.emit("state", { streamId: p["stream_id"], state: p["state"], reason: p["reason"] });
+      this.emit("state", {
+        streamId: p["stream_id"],
+        state: p["state"],
+        reason: p["reason"],
+        ...(typeof p["frame"] === "number" ? { frame: p["frame"] } : {}),
+      });
       return true;
     }
     return false;
@@ -56,9 +61,13 @@ export class RemoteSink extends EventEmitter implements Sink {
   resume(streamId: string) {
     return this.call("sink.resume", { stream_id: streamId });
   }
-  rate(streamId: string, value: number) {
-    return this.call("sink.rate", { stream_id: streamId, value });
+  async rate(streamId: string, value: number): Promise<number | null> {
+    const r = (await this.link.request("sink.rate", { stream_id: streamId, value })) as {
+      frame?: unknown;
+    } | null;
+    return typeof r?.frame === "number" ? r.frame : null;
   }
+
   close(streamId: string) {
     return this.call("sink.close", { stream_id: streamId });
   }

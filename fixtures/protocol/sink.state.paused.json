@@ -1,0 +1,5 @@
+{
+  "jsonrpc": "2.0",
+  "method": "sink.state",
+  "params": { "stream_id": "01ITEM-a1", "state": "paused", "reason": "device", "frame": 48000 }
+}

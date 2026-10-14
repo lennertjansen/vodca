@@ -25,7 +25,7 @@ test("streams pcm and alignment, reads cost header", async () => {
       if (c.alignment) chars.push(...c.alignment.chars);
     }
     const meta = await s.meta;
-    assert.equal(meta.cost, 28);
+    assert.equal(meta.credits, 28);
     assert.equal(meta.requestId, "stub-1");
     assert.equal(chars.join(""), "Hello world, this is a test.");
     assert.equal(bytes, Math.round(28 * 0.01 * 24000) * 2);
@@ -98,4 +98,12 @@ test("truncated stream and garbage both raise provider errors, abort stops the s
   } finally {
     await stub.close();
   }
+});
+
+test("classify separates quota from rate limits", async () => {
+  const { classify } = await import("./elevenlabs.ts");
+  assert.equal(classify(401, ""), "auth");
+  assert.equal(classify(429, '{"detail":{"status":"quota_exceeded"}}'), "quota");
+  assert.equal(classify(429, '{"detail":{"status":"too_many_concurrent_requests"}}'), "limit");
+  assert.equal(classify(503, ""), "error");
 });

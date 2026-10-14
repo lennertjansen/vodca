@@ -1,5 +1,5 @@
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { type Client, connect } from "vodca-client";
@@ -25,9 +25,13 @@ export interface Harness {
   stop(): Promise<void>;
 }
 
-export async function startDaemon(extraEnv: Record<string, string> = {}): Promise<Harness> {
+export async function startDaemon(
+  extraEnv: Record<string, string> = {},
+  configToml = "",
+): Promise<Harness> {
   if (!existsSync(BIN)) throw new Error(`binary missing: ${BIN}, run pnpm build:bin`);
   const home = mkdtempSync(join(tmpdir(), "vodca-e2e-"));
+  if (configToml) writeFileSync(join(home, "config.toml"), configToml);
   const env = { ...process.env, VODCA_HOME: home, VODCA_LOG: "debug", ...extraEnv };
   let log = "";
   const daemon = spawn(BIN, ["daemon", "run"], { env, stdio: ["ignore", "pipe", "pipe"] });

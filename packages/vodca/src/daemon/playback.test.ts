@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
-import type { Item } from "vodca-client";
+import type { Anchor, Item, Position } from "vodca-client";
 import { silentLogger } from "../platform/log.ts";
 import { FileSink } from "../sink/file-sink.ts";
 import { SegmentCache } from "../synth/cache.ts";
@@ -11,6 +11,8 @@ import { FakeProvider } from "../synth/fake.ts";
 import { ProviderError } from "../synth/provider.ts";
 import { NoSinkError, PlaybackController } from "./playback.ts";
 import { StateStore } from "./state.ts";
+import { Synthesizer } from "./synthesizer.ts";
+import { usageTotals } from "./usage.ts";
 
 let dir: string;
 before(() => {
@@ -18,7 +20,6 @@ before(() => {
 });
 after(() => rmSync(dir, { recursive: true, force: true }));
 
-const sentence = "This is one sentence of roughly fifty characters. ";
 const distinct = (n: number) =>
   Array.from(
     { length: n },
@@ -34,29 +35,66 @@ const item = (text: string, id = "01ITEM"): Item => ({
   source: { session_id: null, prompt_id: null, cwd: null, host: null, app_bundle_id: null },
 });
 
-function setup(opts: { provider?: FakeProvider; noSink?: boolean; cacheDir?: string } = {}) {
+interface SetupOptions {
+  provider?: FakeProvider;
+  noSink?: boolean;
+  cacheDir?: string;
+  budget?: number;
+  maxChars?: number;
+}
+
+function setup(opts: SetupOptions = {}) {
   const state = new StateStore();
   const provider = opts.provider ?? new FakeProvider({ secondsPerChar: 0.01 });
-  const sink = new FileSink();
-  const sinkOrNull: FileSink | null = opts.noSink ? null : sink;
-  const cache = new SegmentCache(opts.cacheDir ?? mkdtempSync(join(dir, "cache-")));
+  let sink: FileSink | null = opts.noSink ? null : new FileSink();
   const usagePath = join(dir, `usage-${Math.random().toString(36).slice(2)}.jsonl`);
+  const items = new Map<string, Item>();
+  const anchors = new Map<string, Anchor | null>();
+  const positions: Position[] = [];
+  const synth = new Synthesizer({
+    cache: new SegmentCache(opts.cacheDir ?? mkdtempSync(join(dir, "cache-"))),
+    log: silentLogger,
+    usagePath,
+    onUsage: () => state.update((s) => ({ ...s, usage: usageTotals(usagePath) })),
+    provider: () => provider,
+    voice: () => "v",
+    model: () => "m",
+    dailyBudget: () => opts.budget ?? 0,
+    usage: () => state.get().usage,
+    retryDelaysMs: [5, 5, 5, 5],
+  });
   const ctl = new PlaybackController({
     state,
     log: silentLogger,
-    cache,
-    usagePath,
-    provider: () => provider,
-    sink: () => sinkOrNull,
-    voice: () => "v",
-    model: () => "m",
+    synth,
+    sink: () => sink,
+    getItem: (id) => items.get(id),
+    maxItemChars: () => opts.maxChars ?? 20000,
+    onPosition: (p) => positions.push(p),
+    persistAnchor: (id, a) => anchors.set(id, a),
+    anchorPersistMs: 0,
   });
-  return { state, provider, sink, cache, ctl, usagePath };
+  const play = (i: Item, from?: Anchor) => {
+    items.set(i.id, i);
+    return ctl.play(i, from);
+  };
+  return {
+    state,
+    provider,
+    get sink() {
+      return sink as FileSink;
+    },
+    setSink: (s: FileSink | null) => {
+      sink = s;
+    },
+    ctl,
+    play,
+    usagePath,
+    anchors,
+    positions,
+  };
 }
 
-const settle = () => new Promise((r) => setTimeout(r, 30));
-
-/** Poll until the condition holds; timing-independent on slow machines. */
 async function until(cond: () => boolean, ms = 3000): Promise<void> {
   const deadline = Date.now() + ms;
   while (!cond()) {
@@ -64,135 +102,279 @@ async function until(cond: () => boolean, ms = 3000): Promise<void> {
     await new Promise((r) => setTimeout(r, 5));
   }
 }
+const settle = () => new Promise((r) => setTimeout(r, 40));
+const streamId = (t: ReturnType<typeof setup>) => t.ctl.current()?.id ?? "";
 
 test("play without a sink fails with NoSinkError", async () => {
-  const { ctl } = setup({ noSink: true });
-  await assert.rejects(ctl.play(item("hello")), NoSinkError);
+  const t = setup({ noSink: true });
+  await assert.rejects(t.play(item("hello")), NoSinkError);
 });
 
-test("play streams segment 0, prefetches 1, then gates on the playhead", async () => {
-  const text = distinct(60); // ~4000 chars, 7 segments
-  const { ctl, provider, sink, state } = setup();
-  await ctl.play(item(text));
-  await until(() => provider.requests.length >= 2 && (ctl.current()?.segments[1] ?? null) !== null);
+test("synthesizes the playing segment and one ahead, and no further until the playhead moves", async () => {
+  const t = setup();
+  await t.play(item(distinct(60)));
+  await until(() => t.provider.requests.length >= 2);
   await settle();
-  assert.equal(state.get().playback.status, "playing");
-  assert.equal(provider.requests.length, 2, "segment 0 and 1 synthesized, 2 waits for playhead");
-  const s = ctl.current();
-  assert.ok(s);
-  // advance into segment 1: segment 2 may now be produced
-  sink.advance(s.id, 40_000);
-  await until(() => provider.requests.length >= 3);
-  assert.equal(state.get().playback.segment, 1);
-  assert.equal(provider.requests.length, 3);
-  assert.equal(provider.requests[1]?.previousText?.length, 300);
-  assert.ok(provider.requests[1]?.nextText);
+  assert.equal(t.provider.requests.length, 2);
+  // Advance in small steps so the 3 s backpressure keeps feeding; segment 2 starts once segment 1 plays.
+  for (let i = 0; i < 400 && t.provider.requests.length < 3; i++) {
+    t.sink.advance(streamId(t), 500);
+    await new Promise((r) => setTimeout(r, 2));
+  }
+  assert.equal(t.provider.requests.length, 3);
+  assert.equal(t.provider.requests[1]?.previousText?.length, 300);
+  assert.ok(t.provider.requests[1]?.nextText);
 });
 
-test("stop early leaves later segments unsynthesized, replay comes from cache", async () => {
-  const text = distinct(60);
+test("at most 3 s of audio is queued ahead of the reported position", async () => {
+  const t = setup();
+  await t.play(item(distinct(60)));
+  await until(() => (t.sink.streams.get(streamId(t))?.queuedEnd ?? 0) > 0);
+  await settle();
+  assert.ok(
+    t.sink.queuedAhead(streamId(t)) <= 24000 * 3,
+    `queued ${t.sink.queuedAhead(streamId(t))}`,
+  );
+  t.sink.advance(streamId(t), 1000);
+  await settle();
+  assert.ok(t.sink.queuedAhead(streamId(t)) <= 24000 * 3);
+  assert.ok(t.sink.queuedAhead(streamId(t)) > 24000 * 2, "refilled after the position moved");
+});
+
+test("concurrent replacements leave exactly one open stream and stop closes it", async () => {
+  const t = setup();
+  await t.play(item(distinct(5), "01A"));
+  await Promise.all([t.play(item("Second.", "01B")), t.play(item("Third.", "01C"))]);
+  await t.ctl.stop();
+  assert.equal(t.sink.streams.size, 0, "every stream closed");
+  assert.equal(t.state.get().playback.status, "idle");
+});
+
+test("stop after ended, and stop with no session, both end idle", async () => {
+  const t = setup();
+  await t.play(item("Short."));
+  await until(() => t.sink.streams.get(streamId(t))?.ended === true);
+  t.sink.advance(streamId(t), 10_000);
+  await until(() => t.state.get().playback.status === "ended");
+  await t.ctl.stop();
+  assert.equal(t.state.get().playback.status, "idle");
+});
+
+test("positions publish segment frame and item offset, and persist the anchor", async () => {
+  const t = setup();
+  await t.play(item("**Bold** start. Then a second sentence."));
+  await until(() => (t.sink.streams.get(streamId(t))?.queuedEnd ?? 0) > 0);
+  t.sink.advance(streamId(t), 100);
+  await until(() => t.positions.length > 0);
+  const p = t.positions.at(-1);
+  assert.ok(p);
+  assert.equal(p.frame, 2400);
+  assert.ok(p.offset_cp >= 2, "item offset skips the ** markers");
+  assert.equal(t.state.get().playback.offset_cp, p.offset_cp);
+  assert.ok(t.anchors.get("01ITEM"));
+});
+
+test("device loss pauses; nothing resumes until the user does, then audio is fed again from the anchor", async () => {
+  const t = setup();
+  await t.play(item(distinct(3)));
+  await until(() => (t.sink.streams.get(streamId(t))?.queuedEnd ?? 0) > 0);
+  t.sink.advance(streamId(t), 500);
+  t.sink.deviceLost(streamId(t));
+  await settle();
+  assert.equal(t.state.get().playback.paused_reason, "device");
+  t.sink.advance(streamId(t), 5000);
+  assert.equal(t.state.get().playback.status, "paused");
+  const before = t.sink.calls.filter((c) => c.startsWith("first-enqueue")).length;
+  await t.ctl.resume();
+  await settle();
+  assert.ok(
+    t.sink.calls.filter((c) => c.startsWith("first-enqueue")).length > before,
+    "refed after resume",
+  );
+  assert.notEqual(t.state.get().playback.status, "paused");
+});
+
+test("sink reconnect: resume replays from the anchor on the new sink", async () => {
+  const t = setup();
+  await t.play(item(distinct(3)));
+  await until(() => (t.sink.streams.get(streamId(t))?.queuedEnd ?? 0) > 0);
+  t.sink.advance(streamId(t), 1000);
+  await settle();
+  const old = t.sink;
+  old.disconnect();
+  await settle();
+  assert.equal(t.state.get().playback.paused_reason, "device");
+  const fresh = new FileSink();
+  t.setSink(fresh);
+  await t.ctl.resume();
+  await until(() => fresh.calls.some((c) => c.startsWith("first-enqueue")));
+  assert.ok(t.state.get().playback.offset_cp > 0, "resumed past the start");
+});
+
+test("transient provider errors retry before any audio; auth does not retry, resume tries again", async () => {
+  let n = 0;
+  const flaky = new FakeProvider({
+    secondsPerChar: 0.01,
+    onRequest: () => (n++ < 2 ? new ProviderError("error", "503", 503) : undefined),
+  });
+  const t = setup({ provider: flaky });
+  await t.play(item("Retry me."));
+  await until(() => t.state.get().playback.status === "playing");
+  assert.equal(flaky.requests.length, 3);
+
+  let m = 0;
+  const auth = new FakeProvider({
+    onRequest: () => (m++ === 0 ? new ProviderError("auth", "bad key", 401) : undefined),
+  });
+  const u = setup({ provider: auth });
+  await u.play(item("Auth fails once."));
+  await until(() => u.state.get().playback.status === "error");
+  assert.equal(u.state.get().playback.error?.code, "provider_auth");
+  assert.equal(auth.requests.length, 1);
+  await u.ctl.resume();
+  await until(() => auth.requests.length === 2);
+  await until(() => u.state.get().playback.status !== "error");
+  assert.equal(u.state.get().playback.error, null);
+});
+
+test("daily budget stops synthesis before the request, max chars caps the item", async () => {
+  const t = setup({ budget: 10 });
+  await t.play(item("This sentence is longer than ten characters."));
+  await until(() => t.state.get().playback.status === "error");
+  assert.equal(t.state.get().playback.error?.code, "budget_exceeded");
+  assert.equal(t.provider.requests.length, 0);
+
+  const u = setup({ maxChars: 700 });
+  await u.play(item(distinct(60)));
+  for (let i = 0; i < 400 && !u.sink.streams.get(streamId(u))?.ended; i++) {
+    u.sink.advance(streamId(u), 500);
+    await new Promise((r) => setTimeout(r, 2));
+  }
+  assert.ok(u.provider.requests.length <= 2, `requests ${u.provider.requests.length}`);
+});
+
+test("a needed request survives stop and is reused; replay comes from cache", async () => {
   const cacheDir = mkdtempSync(join(dir, "cache-"));
-  const first = setup({ cacheDir });
-  await first.ctl.play(item(text));
-  await until(() => (first.ctl.current()?.segments[1] ?? null) !== null);
+  const a = setup({ cacheDir });
+  const it = item(distinct(60));
+  await a.play(it);
+  await until(() => a.provider.requests.length >= 2);
+  await a.ctl.stop();
   await settle();
-  await first.ctl.stop();
-  assert.equal(first.provider.requests.length, 2);
-  assert.equal(first.state.get().playback.status, "idle");
-  assert.ok(first.sink.calls.includes(`close ${first.sink.calls[0]?.split(" ")[1]}`));
-
-  const second = setup({ cacheDir });
-  await second.ctl.play(item(text));
-  await until(() => (second.ctl.current()?.segments[1] ?? null) !== null);
-  assert.equal(second.provider.requests.length, 0, "first two segments came from cache");
-  const ledger = readFileSync(first.usagePath, "utf8").trim().split("\n");
-  assert.equal(ledger.length, 2);
-  assert.equal(JSON.parse(ledger[0] ?? "{}").status, "ok");
+  const ledger = readFileSync(a.usagePath, "utf8").trim().split("\n");
+  assert.ok(
+    ledger.every((l) => JSON.parse(l).status === "ok"),
+    "requests finished instead of being aborted",
+  );
+  const b = setup({ cacheDir });
+  await b.play(it);
+  await until(() => (b.sink.streams.get(streamId(b))?.queuedEnd ?? 0) > 0);
+  assert.equal(b.provider.requests.length, 0);
 });
 
-test("pause, resume, toggle, ended, position mapping to code points", async () => {
-  const { ctl, sink, state } = setup();
-  await ctl.play(item("Short reply here. Second sentence."));
-  await settle();
-  const s = ctl.current();
-  assert.ok(s);
-  await ctl.pause();
-  assert.equal(state.get().playback.status, "paused");
-  assert.equal(state.get().playback.paused_reason, "user");
-  await ctl.toggle();
-  assert.equal(state.get().playback.status, "playing");
-  sink.advance(s.id, 100);
-  assert.ok(state.get().playback.offset_cp > 0, "offset advanced with position");
-  assert.equal(state.get().playback.frame, 2400);
-  sink.advance(s.id, 10_000);
-  await settle();
-  assert.equal(state.get().playback.status, "ended");
-  assert.equal(ctl.current(), null);
+test("pause and resume by the user go through the sink", async () => {
+  const t = setup();
+  await t.play(item("Pause me please."));
+  await until(() => t.state.get().playback.status === "playing");
+  await t.ctl.pause();
+  assert.equal(t.state.get().playback.paused_reason, "user");
+  await t.ctl.toggle();
+  assert.equal(t.state.get().playback.status, "playing");
 });
 
-test("device loss pauses with reason device and never resumes by itself", async () => {
-  const { ctl, sink, state } = setup();
-  await ctl.play(item("Some text to play."));
-  await settle();
-  const s = ctl.current();
-  assert.ok(s);
-  sink.deviceLost(s.id);
-  assert.equal(state.get().playback.status, "paused");
-  assert.equal(state.get().playback.paused_reason, "device");
-  sink.advance(s.id, 5000);
-  assert.equal(state.get().playback.status, "paused");
+/** Advance in small steps so backpressure keeps feeding, until the condition holds. */
+async function playUntil(
+  t: ReturnType<typeof setup>,
+  cond: () => boolean,
+  stepMs = 500,
+  max = 600,
+) {
+  for (let i = 0; i < max && !cond(); i++) {
+    t.sink.advance(streamId(t), stepMs);
+    await new Promise((r) => setTimeout(r, 2));
+  }
+  assert.ok(cond(), "condition not reached while playing");
+}
+
+test("seek ahead into unsynthesized text, back, then forward: positions map to the audio actually playing", async () => {
+  const t = setup();
+  const it = item(distinct(80));
+  await t.play(it);
+  await until(() => t.provider.requests.length >= 2);
+  await t.ctl.seek({ segment: 5 });
+  await playUntil(
+    t,
+    () => t.state.get().playback.segment === 5 && t.state.get().playback.frame > 0,
+    100,
+  );
+  await t.ctl.seek({ segment: 0 });
+  await playUntil(t, () => t.state.get().playback.segment === 1, 500);
+  const p = t.state.get().playback;
+  const seg1 = t.ctl.current()?.script.segments[1];
+  assert.ok(seg1);
+  assert.ok(
+    p.offset_cp >= seg1.src_start && p.offset_cp < seg1.src_end,
+    "offset belongs to segment 1",
+  );
 });
 
-test("provider auth failure lands in error state with the code", async () => {
-  const provider = new FakeProvider({ onRequest: () => new ProviderError("auth", "bad key", 401) });
-  const { ctl, state } = setup({ provider });
-  await ctl.play(item("Anything."));
+test("a backward seek never requests a segment that is still in flight again", async () => {
+  const slow = new FakeProvider({ secondsPerChar: 0.01, chunkMs: 100 });
+  const t = setup({ provider: slow });
+  await t.play(item(distinct(80)));
+  await until(() => slow.requests.length >= 2);
+  await t.ctl.seek({ segment: 0 });
   await settle();
-  assert.equal(state.get().playback.status, "error");
-  assert.equal(state.get().playback.error?.code, "provider_auth");
+  const texts = slow.requests.map((r) => r.text.slice(0, 20));
+  assert.equal(new Set(texts).size, texts.length, `duplicate requests: ${texts.join(" | ")}`);
 });
 
-test("a new play replaces the current one", async () => {
-  const { ctl, sink, state } = setup();
-  await ctl.play(item(sentence.repeat(10), "01A"));
-  await settle();
-  const first = ctl.current();
-  await ctl.play(item("Second item.", "01B"));
-  await settle();
-  assert.ok(first && sink.calls.includes(`close ${first.id}`));
-  assert.equal(state.get().playback.item_id, "01B");
-  assert.equal(state.get().playback.status, "playing");
+test("an offset seek into an unsynthesized segment lands at the requested offset", async () => {
+  const t = setup();
+  await t.play(item(distinct(80)));
+  await until(() => t.provider.requests.length >= 2);
+  const seg = t.ctl.current()?.script.segments[4];
+  assert.ok(seg);
+  const target = seg.src_start + 120;
+  await t.ctl.seek({ segment: 4, offsetCp: target });
+  await playUntil(t, () => t.state.get().playback.segment === 4 && t.positions.length > 0, 50);
+  const off = t.state.get().playback.offset_cp;
+  assert.ok(off >= target - 5 && off <= target + 40, `offset ${off}, target ${target}`);
 });
 
-test("seek backwards refeeds from the target without new requests, forward into unsynthesized text synthesizes", async () => {
-  const text = distinct(60);
-  const { ctl, provider, sink, state } = setup();
-  await ctl.play(item(text));
-  await until(() => (ctl.current()?.segments[1] ?? null) !== null);
-  const s = ctl.current();
-  assert.ok(s);
-  sink.advance(s.id, 5000); // into segment 0
-  await settle();
-  const before = provider.requests.length;
-  await ctl.seek({ bySeconds: -2 });
-  await settle();
-  assert.equal(provider.requests.length, before, "rewind is free");
-  assert.ok(sink.calls.includes(`flush ${s.id}`));
-  assert.equal(state.get().playback.segment, 0);
-  await ctl.seek({ segment: 5 });
-  await until(() => provider.requests.length > before);
-  assert.ok(provider.requests.length > before, "jumping ahead synthesizes the target segment");
-  assert.equal(provider.requests.at(-1)?.text.startsWith("Sentence number"), true);
-  assert.equal(state.get().playback.segment, 5);
+test("seconds seeks are exact inside synthesized audio and approximate past it", async () => {
+  const t = setup();
+  await t.play(item(distinct(80)));
+  await playUntil(t, () => t.state.get().playback.frame >= 24000 * 3, 250);
+  const before = t.state.get().playback.frame;
+  const r = await t.ctl.seek({ bySeconds: -2 });
+  assert.equal(r.approximate, false);
+  await playUntil(
+    t,
+    () => t.positions.length > 0 && t.state.get().playback.status === "playing",
+    10,
+  );
+  assert.ok(Math.abs(t.state.get().playback.frame - (before - 48000)) <= 24000, "about 2 s back");
+  const far = await t.ctl.seek({ bySeconds: 600 });
+  assert.equal(far.approximate, true);
 });
 
-test("rate forwards to the sink and lands in state", async () => {
-  const { ctl, sink, state } = setup();
-  await ctl.play(item("Rate test sentence."));
-  await settle();
-  await ctl.rate(1.5);
-  assert.equal(state.get().playback.rate, 1.5);
-  assert.ok(sink.calls.some((c) => c.startsWith("rate ") && c.endsWith(" 1.5")));
+test("speed change refeeds from the sink's exact frame and sticks for the next item", async () => {
+  const t = setup();
+  await t.play(item(distinct(10)));
+  await playUntil(t, () => t.state.get().playback.frame >= 12000, 100);
+  const firsts = () => t.sink.calls.filter((c) => c.startsWith("first-enqueue")).length;
+  const n = firsts();
+  await t.ctl.rate(1.25);
+  await until(() => firsts() > n);
+  const last = t.sink.calls.filter((c) => c.startsWith("first-enqueue")).at(-1) ?? "";
+  const refedAt = Number(last.split(" ").at(-1));
+  assert.ok(refedAt >= 12000, `refed from ${refedAt}`);
+  assert.equal(t.state.get().playback.rate, 1.25);
+  await t.play(item("Next item.", "01NEXT"));
+  assert.ok(
+    t.sink.calls.some((c) => c.startsWith("rate ") && c.endsWith(" 1.25") && c.includes("01NEXT")),
+  );
 });
 
 test("speed steps up and down through the list and sticks across items", async () => {

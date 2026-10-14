@@ -11,7 +11,12 @@ import {
   uninstallAgent,
 } from "../platform/launchd.ts";
 import type { Paths } from "../platform/paths.ts";
-import { claudeCodeHookStatus, installClaudeCodeHook, uninstallClaudeCodeHook } from "./hooks.ts";
+import {
+  claudeCodeHookStatus,
+  hookCommand,
+  installClaudeCodeHook,
+  uninstallClaudeCodeHook,
+} from "./hooks.ts";
 
 export const DAEMON_LABEL = "dev.vodca.daemon";
 export const HELPER_LABEL = "dev.vodca.helper";
@@ -122,7 +127,7 @@ export function hooksCommand(sub: string | undefined, agent: string | undefined,
   }
   switch (sub) {
     case "install": {
-      const r = installClaudeCodeHook(selfCommand().join(" "));
+      const r = installClaudeCodeHook(selfCommand());
       io.out(r.message);
       return 0;
     }
@@ -215,7 +220,7 @@ export function doctorChecks(
       : "missing: ELEVENLABS_API_KEY or Keychain item vodca/elevenlabs",
   });
   const hook = claudeCodeHookStatus();
-  const hookOk = hook.installed && hook.command?.startsWith(self.join(" ")) === true;
+  const hookOk = hook.installed && hook.command === hookCommand(self);
   checks.push({
     name: "claude code hook",
     ok: hookOk,

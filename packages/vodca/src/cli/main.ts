@@ -2,11 +2,18 @@
 import { existsSync } from "node:fs";
 import { connect, type ItemSummary, RpcFailure, type State } from "vodca-client";
 import { Daemon, DaemonAlreadyRunning } from "../daemon/daemon.ts";
+import { isLoaded, stopAgent } from "../platform/launchd.ts";
 import { createLogger, levelFromEnv } from "../platform/log.ts";
 import { resolvePaths } from "../platform/paths.ts";
 import { VERSION } from "../version.ts";
 import { readAll, runHook } from "./hook.ts";
-import { daemonCommand, doctorChecks, helperCommand, hooksCommand } from "./manage.ts";
+import {
+  DAEMON_LABEL,
+  daemonCommand,
+  doctorChecks,
+  helperCommand,
+  hooksCommand,
+} from "./manage.ts";
 
 const readStdin = () =>
   process.stdin.isTTY ? Promise.resolve("") : readAll(process.stdin, 1024 * 1024);
@@ -73,7 +80,7 @@ export async function main(argv: string[]): Promise<number> {
         c.close();
       } catch {}
       const checks = doctorChecks(paths, reachable, sinkConnected, helper);
-      for (const c of checks) out(`${c.ok ? "ok  " : "FAIL"}  ${c.name.padEnd(18)} ${c.detail}`);
+      for (const c of checks) out(`${c.ok ? "ok  " : "FAIL"}  ${c.name.padEnd(24)} ${c.detail}`);
       return checks.every((c) => c.ok) ? 0 : 1;
     }
     case "status": {
@@ -208,14 +215,22 @@ export async function main(argv: string[]): Promise<number> {
           }
           throw e;
         }
-        await d.start();
+        // Handlers first: the socket appearing is the readiness signal, a signal right after must not kill us.
         const stop = () => void d.stop();
         process.on("SIGINT", stop);
         process.on("SIGTERM", stop);
+        process.on("SIGHUP", () => d.reload());
+        await d.start();
         await d.stopped;
         return 0;
       }
       case "stop": {
+        // An installed agent is unloaded, otherwise KeepAlive would start it again right away.
+        if (isLoaded(DAEMON_LABEL)) {
+          const r = stopAgent(DAEMON_LABEL);
+          (r.ok ? out : err)(r.message);
+          return r.ok ? 0 : 1;
+        }
         const c = await client();
         if (!c) return 1;
         await c.request("shutdown");

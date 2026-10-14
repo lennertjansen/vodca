@@ -23,7 +23,14 @@ enum Selection {
             completion(Result(text: text, appBundleId: bundle, method: "ax"))
             return
         }
+        let pid = app?.processIdentifier
         waitForModifiersReleased(deadline: Date().addingTimeInterval(0.3)) {
+            // Focus may have moved while the keys came up: never copy from an app other than the one asked.
+            guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else {
+                Log.info("selection abandoned, focus changed")
+                completion(nil)
+                return
+            }
             copyViaPasteboard(pasteboard: .general) { text in
                 guard let text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                     completion(nil)
@@ -59,17 +66,26 @@ enum Selection {
     }
 
     /// Snapshot every item and type, post Cmd+C, wait for the change, read the string, restore the snapshot.
-    static func copyViaPasteboard(pasteboard pb: NSPasteboard, timeout: TimeInterval = 0.4, completion: @escaping (String?) -> Void) {
+    /// The restore happens only while the pasteboard still holds the copy this transaction caused, so a
+    /// later copy by the user or another app is never overwritten.
+    static func copyViaPasteboard(
+        pasteboard pb: NSPasteboard,
+        timeout: TimeInterval = 0.4,
+        post: () -> Void = postCommandC,
+        completion: @escaping (String?) -> Void
+    ) {
         let snapshot = PasteboardSnapshot.take(pb)
         let before = pb.changeCount
-        postCommandC()
+        post()
         let deadline = Date().addingTimeInterval(timeout)
         func poll() {
             if pb.changeCount != before {
-                let text = pb.string(forType: .string)
                 let ours = pb.changeCount
-                // Restore only if nothing else wrote in between.
-                if pb.changeCount == ours { snapshot.restore(to: pb) }
+                let text = pb.string(forType: .string)
+                DispatchQueue.main.async {
+                    if pb.changeCount == ours { snapshot.restore(to: pb) }
+                    else { Log.info("clipboard changed again, not restoring") }
+                }
                 completion(text)
             } else if Date() >= deadline {
                 completion(nil)

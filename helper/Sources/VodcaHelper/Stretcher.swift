@@ -39,14 +39,25 @@ final class Stretcher {
         return toPcm(count: outFrames)
     }
 
-    /// Drains the stretcher's tail after the last input.
+    /// Output frames between an input sample going in and coming out: input latency at the ratio plus output latency.
+    func delayOutputFrames(ratio: Double) -> Int {
+        Int((Double(inputLatency) / ratio + Double(outputLatency)).rounded(.up))
+    }
+
+    /// Drains everything still inside the stretcher after the last input, at the same ratio.
     func flushTail(ratio: Double) -> Data {
-        let outFrames = max(1, Int((Double(outputLatency) / ratio).rounded()))
+        let outFrames = max(1, delayOutputFrames(ratio: ratio))
         if outBuf.count < outFrames { outBuf = [Float](repeating: 0, count: outFrames) }
         outBuf.withUnsafeMutableBufferPointer { op in
-            cstretch_flush(handle, op.baseAddress, Int32(outFrames))
+            cstretch_flush(handle, op.baseAddress, Int32(outFrames), Float(ratio))
         }
         return toPcm(count: outFrames)
+    }
+
+    /// Source frame audible at `outputFrame` output frames after a reset at `origin`.
+    static func sourceFrame(origin: Int, outputFrame: Int, ratio: Double, delay: Int) -> Int {
+        guard ratio != 1 else { return origin + outputFrame }
+        return origin + Int((Double(max(0, outputFrame - delay)) * ratio).rounded())
     }
 
     private func toPcm(count: Int) -> Data {

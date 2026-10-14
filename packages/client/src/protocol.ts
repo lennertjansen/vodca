@@ -33,6 +33,16 @@ export const ItemSourceSchema = z.object({
 });
 export type ItemSource = z.infer<typeof ItemSourceSchema>;
 
+/** Spec 06 recovery anchor: where playback of this item last was. */
+export const AnchorSchema = z.object({
+  segment: z.number().int().nonnegative(),
+  /** Code point in the segment's rendered text. */
+  text_cp: z.number().int().nonnegative(),
+  /** Item code point. */
+  offset_cp: z.number().int().nonnegative(),
+});
+export type Anchor = z.infer<typeof AnchorSchema>;
+
 export const ItemSchema = z.object({
   id: z.string(),
   kind: ItemKindSchema,
@@ -41,10 +51,37 @@ export const ItemSchema = z.object({
   text: z.string(),
   text_hash: z.string(),
   source: ItemSourceSchema,
+  last_position: AnchorSchema.nullable().optional(),
 });
 export type Item = z.infer<typeof ItemSchema>;
 
-export const ItemSummarySchema = ItemSchema.omit({ text: true, text_hash: true }).extend({
+/** Spec 04: rendered text mapped back to item code points. */
+export const SpanSchema = z.object({
+  text_start: z.number().int().nonnegative(),
+  src_start: z.number().int().nonnegative(),
+  length: z.number().int().positive(),
+});
+export const SegmentSchema = z.object({
+  index: z.number().int().nonnegative(),
+  text: z.string(),
+  src_start: z.number().int().nonnegative(),
+  src_end: z.number().int().nonnegative(),
+  spans: z.array(SpanSchema),
+});
+export const ScriptSchema = z.object({
+  segments: z.array(SegmentSchema),
+  total_chars: z.number().int().nonnegative(),
+});
+export type Script = z.infer<typeof ScriptSchema>;
+
+export const ItemWithScriptSchema = ItemSchema.extend({ script: ScriptSchema });
+export type ItemWithScript = z.infer<typeof ItemWithScriptSchema>;
+
+export const ItemSummarySchema = ItemSchema.omit({
+  text: true,
+  text_hash: true,
+  last_position: true,
+}).extend({
   chars: z.number().int(),
   preview: z.string(),
 });
@@ -58,7 +95,7 @@ export const PlaybackStatusSchema = z.enum([
   "ended",
   "error",
 ]);
-export const PausedReasonSchema = z.enum(["user", "device", "underrun"]);
+export const PausedReasonSchema = z.enum(["user", "device", "sleep", "underrun"]);
 
 export const PlaybackErrorSchema = z.object({ code: z.string(), message: z.string() });
 
@@ -107,7 +144,12 @@ export const StateSchema = z.object({
   sink: z.object({ connected: z.boolean(), client: z.string().nullable() }),
   helper: HelperReportSchema.nullable(),
   latest_item_id: z.string().nullable(),
-  usage: z.object({ chars_today: z.number().int(), chars_month: z.number().int() }),
+  usage: z.object({
+    chars_today: z.number().int(),
+    chars_month: z.number().int(),
+    credits_today: z.number(),
+    credits_month: z.number(),
+  }),
 });
 export type State = z.infer<typeof StateSchema>;
 
@@ -115,6 +157,7 @@ export const PositionSchema = z.object({
   item_id: z.string(),
   segment: z.number().int(),
   frame: z.number().int(),
+  offset_cp: z.number().int(),
   rate: z.number(),
   at: z.number(),
 });
@@ -189,6 +232,8 @@ export type Message = z.infer<typeof MessageSchema>;
 
 export const schemas = {
   HelperReport: HelperReportSchema,
+  Script: ScriptSchema,
+  ItemWithScript: ItemWithScriptSchema,
   Envelope: EnvelopeSchema,
   Item: ItemSchema,
   ItemSummary: ItemSummarySchema,
