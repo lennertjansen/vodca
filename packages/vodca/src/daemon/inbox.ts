@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync, statSync, unlinkSync } from "node:fs";
+import { readdirSync, readFileSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { ulid } from "ulid";
 import { type Item, ItemSchema, type ItemSummary } from "vodca-client";
@@ -47,8 +47,16 @@ export class Inbox {
     this.prune();
   }
 
-  /** Returns the stored item, or null when it is a duplicate within the window. */
-  add(partial: Omit<Item, "id" | "received_at">, receivedAt = new Date()): Item | null {
+  /**
+   * Returns the stored item, or null when it is a duplicate: same id (replayed envelope),
+   * or same agent, session and text within the dedupe window.
+   */
+  add(
+    partial: Omit<Item, "id" | "received_at">,
+    receivedAt = new Date(),
+    id?: string,
+  ): Item | null {
+    if (id && this.items.some((i) => i.id === id)) return null;
     const since = receivedAt.getTime() - this.dedupeWindowMs;
     const dup = this.items.find(
       (i) =>
@@ -59,12 +67,15 @@ export class Inbox {
     );
     if (dup) return null;
     const item: Item = {
-      id: ulid(receivedAt.getTime()),
+      id: id ?? ulid(receivedAt.getTime()),
       received_at: receivedAt.toISOString(),
       ...partial,
     };
     writeAtomic(join(this.dir, `${item.id}.json`), JSON.stringify(item));
-    this.items.unshift(item);
+    // Newest first by id, the same order load() produces.
+    const at = this.items.findIndex((i) => i.id < item.id);
+    if (at < 0) this.items.push(item);
+    else this.items.splice(at, 0, item);
     this.prune();
     return item;
   }
@@ -99,10 +110,5 @@ export class Inbox {
       } else keep.push(item);
     }
     this.items = keep;
-  }
-
-  /** For tests: the mtime of an item file. */
-  fileStat(id: string) {
-    return statSync(join(this.dir, `${id}.json`));
   }
 }

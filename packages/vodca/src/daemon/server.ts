@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, unlinkSync } from "node:fs";
+import { chmodSync, existsSync, statSync, unlinkSync } from "node:fs";
 import { createServer, type Server, type Socket } from "node:net";
 import { dirname } from "node:path";
 import {
@@ -48,6 +48,7 @@ export class RpcServer {
   private readonly handlers = new Map<string, Handler>();
   private readonly conns = new Set<Connection>();
   private server: Server | null = null;
+  private socketIno: number | null = null;
   private nextConnId = 1;
 
   constructor(opts: ServerOptions) {
@@ -58,6 +59,7 @@ export class RpcServer {
     this.handlers.set(method, handler);
   }
 
+  /** Caller must hold the daemon lock: any socket file already there is stale. */
   async listen(): Promise<void> {
     ensureDir(dirname(this.o.socketPath));
     if (existsSync(this.o.socketPath)) unlinkSync(this.o.socketPath);
@@ -67,22 +69,27 @@ export class RpcServer {
       this.server?.listen(this.o.socketPath, () => resolve());
     });
     chmodSync(this.o.socketPath, 0o600);
+    this.socketIno = statSync(this.o.socketPath).ino;
     this.o.log.info("listening", { socket: this.o.socketPath });
   }
 
+  /** Stops accepting, closes every connection within the link's grace period, removes only our own socket file. */
   async close(): Promise<void> {
+    const closing = new Promise<void>((resolve) => {
+      if (!this.server) return resolve();
+      this.server.close(() => resolve());
+    });
     for (const c of this.conns) c.link.close();
-    await new Promise<void>((resolve) => this.server?.close(() => resolve()));
-    if (existsSync(this.o.socketPath)) unlinkSync(this.o.socketPath);
+    await closing;
+    try {
+      if (this.socketIno !== null && statSync(this.o.socketPath).ino === this.socketIno)
+        unlinkSync(this.o.socketPath);
+    } catch {}
   }
 
   /** Push a notification to every subscribed connection. */
   broadcast(method: string, params: unknown): void {
     for (const c of this.conns) if (c.subscribed) c.link.notify(method, params);
-  }
-
-  connections(): Iterable<Connection> {
-    return this.conns;
   }
 
   private accept(socket: Socket): void {

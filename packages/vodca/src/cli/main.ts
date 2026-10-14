@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { existsSync } from "node:fs";
 import { connect, type ItemSummary, RpcFailure, type State } from "vodca-client";
-import { Daemon } from "../daemon/daemon.ts";
+import { Daemon, DaemonAlreadyRunning } from "../daemon/daemon.ts";
 import { createLogger, levelFromEnv } from "../platform/log.ts";
 import { resolvePaths } from "../platform/paths.ts";
 import { VERSION } from "../version.ts";
@@ -196,7 +196,16 @@ export async function main(argv: string[]): Promise<number> {
     switch (sub) {
       case "run": {
         const log = createLogger((l) => process.stderr.write(l), levelFromEnv());
-        const d = new Daemon({ paths, log });
+        let d: Daemon;
+        try {
+          d = new Daemon({ paths, log });
+        } catch (e) {
+          if (e instanceof DaemonAlreadyRunning) {
+            err(e.message);
+            return 1;
+          }
+          throw e;
+        }
         await d.start();
         const stop = () => void d.stop();
         process.on("SIGINT", stop);
