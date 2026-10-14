@@ -178,11 +178,12 @@ export async function main(argv: string[]): Promise<number> {
           }
           throw e;
         }
-        await d.start();
+        // Handlers first: the socket appearing is the readiness signal, a signal right after must not kill us.
         const stop = () => void d.stop();
         process.on("SIGINT", stop);
         process.on("SIGTERM", stop);
         process.on("SIGHUP", () => d.reload());
+        await d.start();
         await d.stopped;
         return 0;
       }
