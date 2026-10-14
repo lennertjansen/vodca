@@ -27,9 +27,9 @@ void cstretch_process(cstretch *s, const float *input, int input_frames, float *
     s->stretch.process(in, input_frames, out, output_frames);
 }
 
-void cstretch_flush(cstretch *s, float *output, int output_frames) {
+void cstretch_flush(cstretch *s, float *output, int output_frames, float rate) {
     float *out[1] = {output};
-    s->stretch.flush(out, output_frames);
+    s->stretch.flush(out, output_frames, rate);
 }
 
 }

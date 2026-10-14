@@ -4,7 +4,14 @@ export interface TestSink {
   client: Client;
   streams: Map<
     string,
-    { sampleRate: number; frames: number; pcm: Buffer[]; ended: boolean; closed: boolean }
+    {
+      sampleRate: number;
+      frames: number;
+      pcm: Buffer[];
+      ended: boolean;
+      closed: boolean;
+      maxChunkBytes: number;
+    }
   >;
   calls: string[];
   /** Pretend the clock advanced: report a position and, if ended and drained, the ended state. */
@@ -18,6 +25,7 @@ export async function connectTestSink(socket: string): Promise<TestSink> {
   const streams: TestSink["streams"] = new Map();
   const calls: string[] = [];
   const positions = new Map<string, number>();
+  const retime = new Set<string>();
   client.link.on("request", (id: number | string, method: string, params: unknown) => {
     const p = params as Record<string, unknown>;
     const sid = String(p["stream_id"]);
@@ -30,16 +38,25 @@ export async function connectTestSink(socket: string): Promise<TestSink> {
           pcm: [],
           ended: false,
           closed: false,
+          maxChunkBytes: 0,
         });
         positions.set(sid, 0);
+        retime.add(sid);
         break;
       case "sink.enqueue": {
         const s = streams.get(sid);
         if (s) {
           const buf = Buffer.from(String(p["pcm_b64"]), "base64");
+          const frame = Number(p["frame"]);
+          if (retime.has(sid)) {
+            // Like the helper: the first chunk after open or flush sets the clock.
+            retime.delete(sid);
+            positions.set(sid, frame);
+            client.notify("sink.state", { stream_id: sid, state: "playing" });
+          }
           s.pcm.push(buf);
-          if (s.frames === 0) client.notify("sink.state", { stream_id: sid, state: "playing" });
-          s.frames += buf.length / 2;
+          s.maxChunkBytes = Math.max(s.maxChunkBytes, buf.length);
+          s.frames = Math.max(s.frames, frame + buf.length / 2);
         }
         break;
       }
@@ -58,8 +75,9 @@ export async function connectTestSink(socket: string): Promise<TestSink> {
         const s = streams.get(sid);
         if (s) {
           s.pcm = [];
-          s.frames = positions.get(sid) ?? 0;
+          s.ended = false;
         }
+        retime.add(sid);
         break;
       }
       case "sink.close": {

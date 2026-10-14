@@ -4,6 +4,7 @@ import { cpLen, segment, sentences } from "./segment.ts";
 
 const block = (text: string, heading = false) => ({
   text,
+  chars: [...text].map((ch, i) => ({ ch, src: i })),
   src_start: 0,
   src_end: cpLen(text),
   heading,

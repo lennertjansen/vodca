@@ -16,7 +16,7 @@ export class StateStore extends EventEmitter {
     },
     sink: { connected: false, client: null },
     latest_item_id: null,
-    usage: { chars_today: 0, chars_month: 0 },
+    usage: { chars_today: 0, chars_month: 0, credits_today: 0, credits_month: 0 },
   };
 
   get(): State {

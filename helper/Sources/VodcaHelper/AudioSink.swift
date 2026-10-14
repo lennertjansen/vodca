@@ -1,12 +1,15 @@
+import AppKit
 import AVFoundation
 import CoreAudio
 import Foundation
 
 /// Spec 07 sink. The renderer runs at rate 1.0 on an output timeline; speed comes from the stretcher.
-/// Positions reported to the daemon are source frames. One instance per stream, all calls on `queue`.
+/// Holds only audio that has not been played yet; every refeed comes from the daemon (spec 06).
+/// Positions are stream frames in source samples, compensated for the stretcher's latency.
+/// One instance per stream. All methods must be called on `queue`.
 final class AudioSink {
     enum State: String { case buffering, playing, paused, ended }
-    enum PausedReason: String { case user, device, underrun }
+    enum PausedReason: String { case user, device, sleep, underrun }
 
     let streamId: String
     let sampleRate: Int
@@ -19,24 +22,25 @@ final class AudioSink {
     private var formatDescription: CMAudioFormatDescription?
     private let stretcher: Stretcher
 
-    /// Everything the daemon sent, in source frames. Kept for refeeds (device loss, rate change).
-    private var chunks: [(frame: Int, pcm: Data)] = []
-    private var nextToEnqueue = 0
-    private var enqueuedEndFrame = 0        // source frame after the last enqueued sample
+    /// Received from the daemon, not yet stretched and handed to the renderer.
+    private var pending: [(frame: Int, pcm: Data)] = []
     private var ended = false
-    private var finished = false
     private var tailFlushed = false
+    private var finished = false
     private var paused = false
     private var holdingClock = true
     private var rate: Double = 1
 
-    // Output timeline: feed starts at output frame 0, mapping back to source via feedStartSource + out * rate.
-    private var feedStartSource = 0
+    /// Output timeline of the current feed: output frame 0 plays source frame `origin` (after the stretcher delay).
+    private var retime = true
+    private var origin = 0
     private var outputCursor = 0
-    private var needsRetime = true
+    private var sourceEnd = 0
+    /// Set while nothing is playing from the current feed (after a flush, speed change or system pause).
+    private var frozenFrame: Int? = 0
 
     private var positionTimer: DispatchSourceTimer?
-    private var observers: [NSObjectProtocol] = []
+    private var observers: [(NotificationCenter, NSObjectProtocol)] = []
 
     static let startBufferSeconds = 0.2
     static let underrunSeconds = 0.05
@@ -55,11 +59,16 @@ final class AudioSink {
         CMAudioFormatDescriptionCreate(allocator: nil, asbd: &asbd, layoutSize: 0, layout: nil,
                                        magicCookieSize: 0, magicCookie: nil, extensions: nil,
                                        formatDescriptionOut: &formatDescription)
-        observers.append(NotificationCenter.default.addObserver(
+        let nc = NotificationCenter.default
+        observers.append((nc, nc.addObserver(
             forName: .AVSampleBufferAudioRendererWasFlushedAutomatically, object: renderer, queue: nil) { [weak self] note in
             let t = (note.userInfo?[AVSampleBufferAudioRendererFlushTimeKey] as? NSValue)?.timeValue
-            self?.queue.async { self?.deviceFlushed(at: t) }
-        })
+            self?.queue.async { self?.systemPause(.device, at: t) }
+        }))
+        let ws = NSWorkspace.shared.notificationCenter
+        observers.append((ws, ws.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: nil) { [weak self] _ in
+            self?.queue.async { self?.systemPause(.sleep, at: nil) }
+        }))
         synchronizer.setRate(0, time: .zero)
         renderer.requestMediaDataWhenReady(on: queue) { [weak self] in self?.pump() }
         startPositionTimer()
@@ -69,7 +78,7 @@ final class AudioSink {
     // MARK: commands from the daemon
 
     func enqueue(frame: Int, pcm: Data) {
-        chunks.append((frame, pcm))
+        pending.append((frame, pcm))
         pump()
     }
 
@@ -79,32 +88,26 @@ final class AudioSink {
         checkEnded()
     }
 
-    /// Drop everything queued, keep the stream. The daemon refeeds from a new frame.
+    /// Drop everything not yet played and hold the position until the daemon refeeds.
     func flush() {
-        renderer.flush()
-        chunks.removeAll()
-        nextToEnqueue = 0
-        enqueuedEndFrame = 0
+        freeze()
         ended = false
         finished = false
         tailFlushed = false
-        holdingClock = true
-        needsRetime = true
-        stretcher.reset()
-        synchronizer.rate = 0
-        renderer.requestMediaDataWhenReady(on: queue) { [weak self] in self?.pump() }
     }
 
     func pause() {
+        guard !paused else { return }
         paused = true
         synchronizer.rate = 0
         emitState(.paused, .user)
     }
 
+    /// After a user pause the queue is intact and playback continues. After a flush, speed change or
+    /// system pause the queue is gone; the daemon refeeds and the first chunk restarts the clock.
     func resume() {
         paused = false
-        if holdingClock {
-            refeed(from: currentFrame())
+        if holdingClock || retime {
             emitState(.buffering, nil)
         } else {
             synchronizer.setRate(1, time: synchronizer.currentTime())
@@ -113,13 +116,14 @@ final class AudioSink {
         pump()
     }
 
-    func setRate(_ value: Double) {
-        let clamped = max(0.5, min(3, value))
-        guard clamped != rate else { return }
+    /// Freezes at the exact current source frame and returns it; the daemon refeeds from there.
+    @discardableResult
+    func setRate(_ value: Double) -> Int {
         let frame = currentFrame()
-        rate = clamped
-        if !finished { refeed(from: frame) }
+        rate = max(0.5, min(3, value))
+        if !finished { freeze(at: frame) }
         Log.info("rate", ["stream": streamId, "value": rate, "frame": frame])
+        return frame
     }
 
     func close() {
@@ -128,55 +132,65 @@ final class AudioSink {
         renderer.stopRequestingMediaData()
         renderer.flush()
         synchronizer.rate = 0
-        for o in observers { NotificationCenter.default.removeObserver(o) }
+        for (center, o) in observers { center.removeObserver(o) }
         observers.removeAll()
         Log.info("sink closed", ["stream": streamId])
     }
 
+    /// Test seam: what the renderer's automatic flush and the sleep notification trigger.
+    func simulateSystemPause(_ reason: PausedReason) { systemPause(reason, at: nil) }
+
     // MARK: timeline
 
-    /// Source frame at the playhead.
     func currentFrame() -> Int {
-        sourceFrame(outputTime: synchronizer.currentTime())
+        if let f = frozenFrame { return f }
+        return sourceFrame(outputTime: synchronizer.currentTime())
     }
 
     private func sourceFrame(outputTime: CMTime) -> Int {
-        let out = max(0, outputTime.seconds) * Double(sampleRate)
-        return max(0, feedStartSource + Int((out * rate).rounded()))
+        let out = max(0, Int((outputTime.seconds * Double(sampleRate)).rounded()))
+        let delay = rate == 1 ? 0 : stretcher.delayOutputFrames(ratio: rate)
+        return min(sourceEnd, Stretcher.sourceFrame(origin: origin, outputFrame: out, ratio: rate, delay: delay))
+    }
+
+    /// Stops output and remembers the position until the next feed starts.
+    private func freeze(at frame: Int? = nil) {
+        let f = frame ?? currentFrame()
+        frozenFrame = f
+        renderer.flush()
+        pending.removeAll()
+        retime = true
+        holdingClock = true
+        synchronizer.setRate(0, time: .zero)
+        renderer.requestMediaDataWhenReady(on: queue) { [weak self] in self?.pump() }
     }
 
     // MARK: internals
 
     private func pump() {
-        while renderer.isReadyForMoreMediaData, nextToEnqueue < chunks.count {
-            let chunk = chunks[nextToEnqueue]
-            nextToEnqueue += 1
-            if needsRetime {
-                feedStartSource = chunk.frame
+        while renderer.isReadyForMoreMediaData, !pending.isEmpty {
+            let chunk = pending.removeFirst()
+            if retime {
+                origin = chunk.frame
+                sourceEnd = chunk.frame
                 outputCursor = 0
-                synchronizer.setRate(0, time: .zero)
                 stretcher.reset()
-                needsRetime = false
+                synchronizer.setRate(0, time: .zero)
+                retime = false
                 holdingClock = true
+                frozenFrame = nil
             }
             let out = rate == 1 ? chunk.pcm : stretcher.process(chunk.pcm, ratio: rate)
-            if let sb = sampleBuffer(outputFrame: outputCursor, pcm: out) {
-                renderer.enqueue(sb)
-                outputCursor += out.count / 2
-            }
-            enqueuedEndFrame = chunk.frame + chunk.pcm.count / 2
+            enqueueOutput(out)
+            sourceEnd = chunk.frame + chunk.pcm.count / 2
         }
-        if ended, !tailFlushed, nextToEnqueue >= chunks.count, rate != 1, renderer.isReadyForMoreMediaData {
+        if ended, !tailFlushed, pending.isEmpty, !retime, renderer.isReadyForMoreMediaData {
             tailFlushed = true
-            let tail = stretcher.flushTail(ratio: rate)
-            if let sb = sampleBuffer(outputFrame: outputCursor, pcm: tail) {
-                renderer.enqueue(sb)
-                outputCursor += tail.count / 2
-            }
+            if rate != 1 { enqueueOutput(stretcher.flushTail(ratio: rate)) }
         }
-        if holdingClock, !paused {
-            let ahead = Double(enqueuedEndFrame - currentFrame()) / Double(sampleRate) / rate
-            if ahead >= AudioSink.startBufferSeconds || (ended && enqueuedEndFrame > currentFrame()) {
+        if holdingClock, !paused, !retime {
+            let ahead = Double(outputCursor) / Double(sampleRate) - synchronizer.currentTime().seconds
+            if ahead >= AudioSink.startBufferSeconds || (ended && ahead > 0) {
                 holdingClock = false
                 synchronizer.setRate(1, time: synchronizer.currentTime())
                 emitState(.playing, nil)
@@ -184,56 +198,45 @@ final class AudioSink {
         }
     }
 
-    private func refeed(from frame: Int) {
-        renderer.flush()
-        nextToEnqueue = chunks.firstIndex { $0.frame + $0.pcm.count / 2 > frame } ?? chunks.count
-        enqueuedEndFrame = frame
-        feedStartSource = frame
-        needsRetime = true
-        finished = false
-        tailFlushed = false
-        holdingClock = true
-        synchronizer.setRate(0, time: .zero)
-        renderer.requestMediaDataWhenReady(on: queue) { [weak self] in self?.pump() }
-        pump()
+    private func enqueueOutput(_ pcm: Data) {
+        guard let sb = sampleBuffer(outputFrame: outputCursor, pcm: pcm) else { return }
+        renderer.enqueue(sb)
+        outputCursor += pcm.count / 2
     }
 
     private func tick() {
-        guard !finished else { return }
-        let frame = currentFrame()
-        if !holdingClock, !paused {
-            let ahead = Double(enqueuedEndFrame - frame) / Double(sampleRate) / rate
+        guard !finished, !paused, !retime else { return }
+        if !holdingClock {
+            let ahead = Double(outputCursor) / Double(sampleRate) - synchronizer.currentTime().seconds
             if ahead < AudioSink.underrunSeconds, !ended {
                 holdingClock = true
                 synchronizer.rate = 0
                 emitState(.buffering, nil)
-                Log.debug("underrun, clock held", ["stream": streamId, "frame": frame])
+                Log.debug("underrun, clock held", ["stream": streamId, "frame": currentFrame()])
             }
         }
-        if synchronizer.rate != 0 || holdingClock { onPosition?(frame, Float(rate)) }
+        onPosition?(currentFrame(), Float(rate))
         checkEnded()
         pump()
     }
 
     private func checkEnded() {
-        guard ended, !finished, nextToEnqueue >= chunks.count else { return }
-        let outputEnd = Double(outputCursor) / Double(sampleRate)
-        guard synchronizer.currentTime().seconds >= outputEnd - 0.001 || enqueuedEndFrame <= feedStartSource else { return }
+        guard ended, !finished, pending.isEmpty, !retime, tailFlushed || rate == 1 else { return }
+        guard synchronizer.currentTime().seconds * Double(sampleRate) >= Double(outputCursor - 1) else { return }
         finished = true
         synchronizer.rate = 0
-        emitState(.ended, nil, frame: enqueuedEndFrame)
+        emitState(.ended, nil, frame: sourceEnd)
     }
 
-    private func deviceFlushed(at time: CMTime?) {
-        let frame = time.map { sourceFrame(outputTime: $0) } ?? currentFrame()
+    /// Device loss or sleep: freeze the position, drop the queue, wait for the user.
+    private func systemPause(_ reason: PausedReason, at flushTime: CMTime?) {
+        guard !finished else { return }
+        if reason == .sleep, paused { return }
+        let frame = frozenFrame ?? flushTime.map { sourceFrame(outputTime: $0) } ?? currentFrame()
         paused = true
-        holdingClock = true
-        synchronizer.rate = 0
-        feedStartSource = frame
-        needsRetime = true
-        nextToEnqueue = chunks.firstIndex { $0.frame + $0.pcm.count / 2 > frame } ?? chunks.count
-        Log.info("renderer flushed by the system, pausing", ["stream": streamId, "frame": frame])
-        emitState(.paused, .device, frame: frame)
+        freeze(at: frame)
+        Log.info("paused by the system", ["stream": streamId, "reason": reason.rawValue, "frame": frame])
+        emitState(.paused, reason, frame: frame)
     }
 
     private func startPositionTimer() {

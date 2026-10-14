@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync, readdirSync, readFileSync, statSync, unlinkSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync, unlinkSync, utimesSync } from "node:fs";
 import { join } from "node:path";
 import { ensureDir, writeAtomic } from "../platform/fs.ts";
 import type { Alignment, SynthRequest } from "./provider.ts";
@@ -9,7 +9,10 @@ export interface CachedSegment {
   alignment: Alignment | null;
 }
 
-/** Spec 05 cache: complete segments only, content addressed. */
+/**
+ * Spec 05 cache. An entry is `<key>.pcm` plus `<key>.align.json` (or `<key>.noalign` when the
+ * provider gave none). Written only for complete streams, read touches recency, evicted as a unit.
+ */
 export class SegmentCache {
   private readonly dir: string;
   private readonly maxBytes: number;
@@ -37,38 +40,64 @@ export class SegmentCache {
   }
 
   get(key: string): CachedSegment | null {
-    const pcmPath = join(this.dir, `${key}.pcm`);
-    if (!existsSync(pcmPath)) return null;
-    const alignPath = join(this.dir, `${key}.align.json`);
-    const pcm = readFileSync(pcmPath);
-    const alignment = existsSync(alignPath)
-      ? (JSON.parse(readFileSync(alignPath, "utf8")) as Alignment)
-      : null;
-    return { pcm, alignment };
+    const files = this.files(key);
+    try {
+      if (!existsSync(files.pcm)) return null;
+      let alignment: Alignment | null = null;
+      if (existsSync(files.align)) {
+        alignment = JSON.parse(readFileSync(files.align, "utf8")) as Alignment;
+        if (!Array.isArray(alignment.chars) || !Array.isArray(alignment.startMs)) return null;
+      } else if (!existsSync(files.noalign)) {
+        return null;
+      }
+      const pcm = readFileSync(files.pcm);
+      const now = new Date();
+      for (const f of Object.values(files)) if (existsSync(f)) utimesSync(f, now, now);
+      return { pcm, alignment };
+    } catch {
+      return null;
+    }
   }
 
   put(key: string, pcm: Uint8Array, alignment: Alignment | null): void {
-    writeAtomic(join(this.dir, `${key}.pcm`), pcm);
-    if (alignment) writeAtomic(join(this.dir, `${key}.align.json`), JSON.stringify(alignment));
+    const files = this.files(key);
+    if (alignment) writeAtomic(files.align, JSON.stringify(alignment));
+    else writeAtomic(files.noalign, "");
+    // pcm last: an entry only counts once its pcm exists.
+    writeAtomic(files.pcm, pcm);
     this.prune();
   }
 
   prune(): void {
-    const files = readdirSync(this.dir)
-      .filter((n) => !n.startsWith("."))
-      .map((n) => {
-        const st = statSync(join(this.dir, n));
-        return { n, size: st.size, mtime: st.mtimeMs };
-      });
-    let total = files.reduce((s, f) => s + f.size, 0);
-    if (total <= this.maxBytes) return;
-    files.sort((a, b) => a.mtime - b.mtime);
-    for (const f of files) {
-      if (total <= this.maxBytes) break;
-      try {
-        unlinkSync(join(this.dir, f.n));
-        total -= f.size;
-      } catch {}
+    const entries = new Map<string, { size: number; mtime: number }>();
+    for (const name of readdirSync(this.dir)) {
+      if (name.startsWith(".")) continue;
+      const key = name.replace(/\.(pcm|align\.json|noalign)$/, "");
+      const st = statSync(join(this.dir, name));
+      const e = entries.get(key) ?? { size: 0, mtime: 0 };
+      e.size += st.size;
+      e.mtime = Math.max(e.mtime, st.mtimeMs);
+      entries.set(key, e);
     }
+    let total = [...entries.values()].reduce((s, e) => s + e.size, 0);
+    if (total <= this.maxBytes) return;
+    const byAge = [...entries.entries()].sort((a, b) => a[1].mtime - b[1].mtime);
+    for (const [key, e] of byAge) {
+      if (total <= this.maxBytes) break;
+      for (const f of Object.values(this.files(key))) {
+        try {
+          unlinkSync(f);
+        } catch {}
+      }
+      total -= e.size;
+    }
+  }
+
+  private files(key: string) {
+    return {
+      pcm: join(this.dir, `${key}.pcm`),
+      align: join(this.dir, `${key}.align.json`),
+      noalign: join(this.dir, `${key}.noalign`),
+    };
   }
 }

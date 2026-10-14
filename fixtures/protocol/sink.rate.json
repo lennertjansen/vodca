@@ -1,0 +1,6 @@
+{
+  "jsonrpc": "2.0",
+  "id": 9,
+  "method": "sink.rate",
+  "params": { "stream_id": "01ITEM-a1", "value": 1.25 }
+}

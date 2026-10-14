@@ -51,10 +51,15 @@ final class HelperClient {
 
     private func handle(id: Any, method: String, params: [String: Any]?) {
         guard let conn = connection else { return }
-        let sid = params?["stream_id"] as? String ?? ""
-        switch method {
-        case "sink.open":
-            let rate = params?["sample_rate"] as? Int ?? 24000
+        let command: SinkCommand
+        do {
+            command = try SinkCommand(method: method, params: params)
+        } catch {
+            conn.fail(id: id, code: method.hasPrefix("sink.") ? -32602 : -32601, message: "\(error)")
+            return
+        }
+        let sid = command.streamId
+        if case .open(_, let rate) = command {
             sinks[sid]?.close()
             let sink = AudioSink(streamId: sid, sampleRate: rate, queue: queue)
             sink.onPosition = { [weak conn] frame, rate in
@@ -67,32 +72,29 @@ final class HelperClient {
             }
             sinks[sid] = sink
             conn.respond(id: id, result: ["ok": true])
-        case "sink.enqueue":
-            guard let sink = sinks[sid], let b64 = params?["pcm_b64"] as? String, let pcm = Data(base64Encoded: b64) else {
-                conn.fail(id: id, code: -32602, message: "bad enqueue")
-                return
-            }
-            sink.enqueue(frame: params?["frame"] as? Int ?? 0, pcm: pcm)
-            conn.respond(id: id, result: ["ok": true])
-        case "sink.end", "sink.flush", "sink.pause", "sink.resume", "sink.rate", "sink.close":
-            guard let sink = sinks[sid] else {
-                conn.fail(id: id, code: -32602, message: "unknown stream \(sid)")
-                return
-            }
-            switch method {
-            case "sink.end": sink.end()
-            case "sink.flush": sink.flush()
-            case "sink.pause": sink.pause()
-            case "sink.resume": sink.resume()
-            case "sink.rate": sink.setRate(params?["value"] as? Double ?? 1)
-            default:
-                sink.close()
-                sinks[sid] = nil
-            }
-            conn.respond(id: id, result: ["ok": true])
-        default:
-            conn.fail(id: id, code: -32601, message: "method not found: \(method)")
+            return
         }
+        guard let sink = sinks[sid] else {
+            conn.fail(id: id, code: -32602, message: "unknown stream \(sid)")
+            return
+        }
+        switch command {
+        case .open: break
+        case .enqueue(_, let frame, let pcm): sink.enqueue(frame: frame, pcm: pcm)
+        case .end: sink.end()
+        case .flush: sink.flush()
+        case .pause: sink.pause()
+        case .resume: sink.resume()
+        case .rate(_, let value):
+            // The daemon refeeds from exactly this frame (spec 06).
+            let frame = sink.setRate(value)
+            conn.respond(id: id, result: ["ok": true, "frame": frame])
+            return
+        case .close:
+            sink.close()
+            sinks[sid] = nil
+        }
+        conn.respond(id: id, result: ["ok": true])
     }
 
     private func dropAllSinks() {

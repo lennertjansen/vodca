@@ -1,6 +1,7 @@
 import {
   type Alignment,
   ProviderError,
+  type ProviderErrorKind,
   type SynthChunk,
   type SynthMeta,
   type SynthRequest,
@@ -73,23 +74,18 @@ export class ElevenLabsProvider implements TtsProvider {
         }
         if (!res.ok) {
           const text = await res.text().catch(() => "");
-          const kind =
-            res.status === 401 || res.status === 402
-              ? "auth"
-              : res.status === 429
-                ? "limit"
-                : "error";
           const err = new ProviderError(
-            kind,
+            classify(res.status, text),
             `elevenlabs ${res.status}: ${text.slice(0, 200)}`,
             res.status,
+            true,
           );
           rejectMeta(err);
           throw err;
         }
         resolveMeta({
           requestId: res.headers.get("request-id"),
-          cost: numberOrNull(res.headers.get("character-cost")),
+          credits: numberOrNull(res.headers.get("character-cost")),
           ttfbMs: performance.now() - t0,
         });
         if (!res.body) throw new ProviderError("error", "empty body");
@@ -164,4 +160,13 @@ function numberOrNull(v: string | null): number | null {
   if (v === null) return null;
   const n = Number(v);
   return Number.isFinite(n) ? n : null;
+}
+
+/** 401/402 and quota-shaped bodies are not worth retrying; other 429s and 5xx are. */
+export function classify(status: number, body: string): ProviderErrorKind {
+  if (status === 401 || status === 402) return "auth";
+  const detail = body.toLowerCase();
+  if (/insufficient_credits|quota_exceeded|quota|credits/.test(detail)) return "quota";
+  if (status === 429) return "limit";
+  return "error";
 }

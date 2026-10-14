@@ -268,3 +268,40 @@ test("inbox order is the same before and after a restart for same-millisecond ca
     rmSync(home, { recursive: true, force: true });
   }
 });
+
+test("SIGHUP reloads config instead of killing the daemon", async () => {
+  const h = await startDaemon();
+  try {
+    writeFileSync(join(h.home, "config.toml"), "[playback]\nskip_seconds = 20\n");
+    h.daemon.kill("SIGHUP");
+    await waitFor(async () => /config reloaded/.test(h.log()));
+    assert.equal(h.daemon.exitCode, null);
+    assert.equal(h.daemon.signalCode, null);
+    const c = await h.client();
+    c.close();
+  } finally {
+    await h.stop();
+  }
+});
+
+test("method params are validated: wrong types get invalid params, not a handler crash", async () => {
+  const h = await startDaemon();
+  try {
+    const c = await h.client();
+    for (const [method, params] of [
+      ["inbox.get", {}],
+      ["inbox.list", { limit: "ten" }],
+      ["speak", { text: "" }],
+      ["sink.register", { formats: ["mp3"], sample_rates: [24000] }],
+    ] as const) {
+      await assert.rejects(
+        c.request(method, params),
+        (e: { code?: number }) => e.code === -32602,
+        method,
+      );
+    }
+    c.close();
+  } finally {
+    await h.stop();
+  }
+});
