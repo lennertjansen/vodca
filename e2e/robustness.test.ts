@@ -272,7 +272,8 @@ test("inbox order is the same before and after a restart for same-millisecond ca
 test("SIGHUP reloads config instead of killing the daemon", async () => {
   const h = await startDaemon();
   try {
-    writeFileSync(join(h.home, "config.toml"), "[playback]\nskip_seconds = 20\n");
+    writeFileSync(join(h.home, "config.toml"), "[playback]\nrate = 1.25\n");
+    // Right after the socket appears: the handler must already be in place.
     h.daemon.kill("SIGHUP");
     await waitFor(async () => /config reloaded/.test(h.log()));
     assert.equal(h.daemon.exitCode, null);
