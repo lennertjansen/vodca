@@ -1,0 +1,20 @@
+{
+  "name": "vodca-client",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "node --test 'src/**/*.test.ts'",
+    "schema": "node scripts/schema.ts",
+    "schema:check": "node scripts/schema.ts --check"
+  },
+  "dependencies": {
+    "zod": "^4.6.5"
+  },
+  "devDependencies": {
+    "@types/node": "^26.0.0"
+  }
+}

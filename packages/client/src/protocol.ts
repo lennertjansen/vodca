@@ -1,0 +1,173 @@
+import { z } from "zod";
+
+export const PROTOCOL_VERSION = 1;
+
+export const HostSchema = z.object({
+  bundle_id: z.string().nullable(),
+  entrypoint: z.string().nullable(),
+  term_program: z.string().nullable(),
+});
+export type Host = z.infer<typeof HostSchema>;
+
+export const EnvelopeSchema = z.object({
+  v: z.literal(1),
+  agent: z.string().min(1),
+  received_at: z.iso.datetime(),
+  cwd: z.string(),
+  host: HostSchema,
+  argv: z.array(z.string()),
+  payload: z.unknown().optional(),
+  payload_raw: z.string().optional(),
+});
+export type Envelope = z.infer<typeof EnvelopeSchema>;
+
+export const ItemKindSchema = z.enum(["reply", "selection", "manual"]);
+export type ItemKind = z.infer<typeof ItemKindSchema>;
+
+export const ItemSourceSchema = z.object({
+  session_id: z.string().nullable(),
+  prompt_id: z.string().nullable(),
+  cwd: z.string().nullable(),
+  host: HostSchema.nullable(),
+  app_bundle_id: z.string().nullable(),
+});
+export type ItemSource = z.infer<typeof ItemSourceSchema>;
+
+export const ItemSchema = z.object({
+  id: z.string(),
+  kind: ItemKindSchema,
+  agent: z.string(),
+  received_at: z.string(),
+  text: z.string(),
+  text_hash: z.string(),
+  source: ItemSourceSchema,
+});
+export type Item = z.infer<typeof ItemSchema>;
+
+export const ItemSummarySchema = ItemSchema.omit({ text: true, text_hash: true }).extend({
+  chars: z.number().int(),
+  preview: z.string(),
+});
+export type ItemSummary = z.infer<typeof ItemSummarySchema>;
+
+export const PlaybackStatusSchema = z.enum([
+  "idle",
+  "loading",
+  "playing",
+  "paused",
+  "ended",
+  "error",
+]);
+export const PausedReasonSchema = z.enum(["user", "device", "underrun"]);
+
+export const PlaybackErrorSchema = z.object({ code: z.string(), message: z.string() });
+
+export const PlaybackSchema = z.object({
+  status: PlaybackStatusSchema,
+  item_id: z.string().nullable(),
+  segment: z.number().int(),
+  offset_cp: z.number().int(),
+  frame: z.number().int(),
+  rate: z.number(),
+  paused_reason: PausedReasonSchema.nullable(),
+  error: PlaybackErrorSchema.nullable(),
+});
+export type Playback = z.infer<typeof PlaybackSchema>;
+
+export const StateSchema = z.object({
+  revision: z.number().int(),
+  playback: PlaybackSchema,
+  sink: z.object({ connected: z.boolean(), client: z.string().nullable() }),
+  latest_item_id: z.string().nullable(),
+  usage: z.object({ chars_today: z.number().int(), chars_month: z.number().int() }),
+});
+export type State = z.infer<typeof StateSchema>;
+
+export const PositionSchema = z.object({
+  item_id: z.string(),
+  segment: z.number().int(),
+  frame: z.number().int(),
+  rate: z.number(),
+  at: z.number(),
+});
+export type Position = z.infer<typeof PositionSchema>;
+
+export const HelloParamsSchema = z.object({
+  client: z.string().min(1),
+  version: z.string(),
+  protocol: z.number().int(),
+});
+export type HelloParams = z.infer<typeof HelloParamsSchema>;
+
+export const HelloResultSchema = z.object({
+  daemon_version: z.string(),
+  build: z.string(),
+  protocol: z.number().int(),
+  state: StateSchema,
+});
+export type HelloResult = z.infer<typeof HelloResultSchema>;
+
+export const ErrorCode = {
+  parse: -32700,
+  invalidRequest: -32600,
+  methodNotFound: -32601,
+  invalidParams: -32602,
+  internal: -32603,
+  protocolMismatch: -32010,
+  noSink: -32020,
+  noItem: -32021,
+  invalidPosition: -32022,
+  providerAuth: -32030,
+  providerLimit: -32031,
+  providerError: -32032,
+  budgetExceeded: -32040,
+} as const;
+export type ErrorCodeName = keyof typeof ErrorCode;
+
+const Id = z.union([z.number(), z.string()]);
+
+export const RequestSchema = z.object({
+  jsonrpc: z.literal("2.0"),
+  id: Id,
+  method: z.string(),
+  params: z.unknown().optional(),
+});
+export type Request = z.infer<typeof RequestSchema>;
+
+export const NotificationSchema = z.object({
+  jsonrpc: z.literal("2.0"),
+  method: z.string(),
+  params: z.unknown().optional(),
+});
+export type Notification = z.infer<typeof NotificationSchema>;
+
+export const RpcErrorSchema = z.object({
+  code: z.number().int(),
+  message: z.string(),
+  data: z.unknown().optional(),
+});
+export type RpcError = z.infer<typeof RpcErrorSchema>;
+
+export const ResponseSchema = z.object({
+  jsonrpc: z.literal("2.0"),
+  id: Id.nullable(),
+  result: z.unknown().optional(),
+  error: RpcErrorSchema.optional(),
+});
+export type Response = z.infer<typeof ResponseSchema>;
+
+export const MessageSchema = z.union([RequestSchema, NotificationSchema, ResponseSchema]);
+export type Message = z.infer<typeof MessageSchema>;
+
+export const schemas = {
+  Envelope: EnvelopeSchema,
+  Item: ItemSchema,
+  ItemSummary: ItemSummarySchema,
+  State: StateSchema,
+  Position: PositionSchema,
+  HelloParams: HelloParamsSchema,
+  HelloResult: HelloResultSchema,
+  Request: RequestSchema,
+  Notification: NotificationSchema,
+  Response: ResponseSchema,
+};

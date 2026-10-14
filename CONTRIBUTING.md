@@ -11,8 +11,9 @@
 ```sh
 pnpm install
 pnpm check        # biome + tsc
-pnpm test         # node:test
+pnpm test         # unit and integration, node:test
 pnpm build:bin    # compiled vodca binary into dist/
+pnpm e2e          # builds, then black-box tests against dist/vodca
 cd helper && swift build
 ```
 
@@ -21,3 +22,4 @@ cd helper && swift build
 - Strict TypeScript. `node:` APIs only, no runtime-specific imports. Tests run under Node, the shipped binary is compiled with Bun.
 - Plain dashes, no em dashes.
 - Commit messages: short imperative subject, no trailers.
+- `VODCA_HOME=<dir>` points every path (config, socket, spool, inbox, cache, logs) at one directory. Tests rely on it.

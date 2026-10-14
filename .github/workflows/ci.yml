@@ -17,8 +17,9 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm check
+      - run: pnpm --filter vodca-client schema:check
       - run: pnpm test
-      - run: pnpm build:bin
+      - run: pnpm e2e
       - run: ./dist/vodca version
 
   swift:
