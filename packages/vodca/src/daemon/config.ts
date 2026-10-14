@@ -68,6 +68,11 @@ export function loadConfig(path: string): LoadedConfig {
     return { config: ConfigSchema.parse({}), warnings };
   }
   for (const key of unknownKeys(raw, ConfigSchema)) warnings.push(`config: unknown key ${key}`);
+  // Spec 00: capture policy lands in M6. Enabling it now has no effect, say so.
+  if (parsed.data.capture.auto_play)
+    warnings.push("config: capture.auto_play is not implemented yet, ignored");
+  if (parsed.data.capture.chime)
+    warnings.push("config: capture.chime is not implemented yet, ignored");
   return { config: parsed.data, warnings };
 }
 

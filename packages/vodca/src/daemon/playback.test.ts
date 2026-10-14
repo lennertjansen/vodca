@@ -8,7 +8,7 @@ import { silentLogger } from "../platform/log.ts";
 import { FileSink } from "../sink/file-sink.ts";
 import { SegmentCache } from "../synth/cache.ts";
 import { FakeProvider } from "../synth/fake.ts";
-import { ProviderError } from "../synth/provider.ts";
+import { ProviderError, type SynthChunk } from "../synth/provider.ts";
 import { NoSinkError, PlaybackController } from "./playback.ts";
 import { StateStore } from "./state.ts";
 import { Synthesizer } from "./synthesizer.ts";
@@ -41,6 +41,7 @@ interface SetupOptions {
   cacheDir?: string;
   budget?: number;
   maxChars?: number;
+  retryDelaysMs?: number[];
 }
 
 function setup(opts: SetupOptions = {}) {
@@ -61,7 +62,7 @@ function setup(opts: SetupOptions = {}) {
     model: () => "m",
     dailyBudget: () => opts.budget ?? 0,
     usage: () => state.get().usage,
-    retryDelaysMs: [5, 5, 5, 5],
+    retryDelaysMs: opts.retryDelaysMs ?? [5, 5, 5, 5],
   });
   const ctl = new PlaybackController({
     state,
@@ -81,6 +82,7 @@ function setup(opts: SetupOptions = {}) {
   return {
     state,
     provider,
+    synth,
     get sink() {
       return sink as FileSink;
     },
@@ -103,6 +105,20 @@ async function until(cond: () => boolean, ms = 3000): Promise<void> {
   }
 }
 const settle = () => new Promise((r) => setTimeout(r, 40));
+
+/** Advance in small steps so backpressure keeps feeding, until the condition holds. */
+async function playUntil(
+  t: ReturnType<typeof setup>,
+  cond: () => boolean,
+  stepMs = 500,
+  max = 600,
+) {
+  for (let i = 0; i < max && !cond(); i++) {
+    t.sink.advance(streamId(t), stepMs);
+    await new Promise((r) => setTimeout(r, 2));
+  }
+  assert.ok(cond(), "condition not reached while playing");
+}
 const streamId = (t: ReturnType<typeof setup>) => t.ctl.current()?.id ?? "";
 
 test("play without a sink fails with NoSinkError", async () => {
@@ -289,20 +305,6 @@ test("pause and resume by the user go through the sink", async () => {
   assert.equal(t.state.get().playback.status, "playing");
 });
 
-/** Advance in small steps so backpressure keeps feeding, until the condition holds. */
-async function playUntil(
-  t: ReturnType<typeof setup>,
-  cond: () => boolean,
-  stepMs = 500,
-  max = 600,
-) {
-  for (let i = 0; i < max && !cond(); i++) {
-    t.sink.advance(streamId(t), stepMs);
-    await new Promise((r) => setTimeout(r, 2));
-  }
-  assert.ok(cond(), "condition not reached while playing");
-}
-
 test("seek ahead into unsynthesized text, back, then forward: positions map to the audio actually playing", async () => {
   const t = setup();
   const it = item(distinct(80));
@@ -411,4 +413,81 @@ test("speed steps up and down through the list and sticks across items", async (
   assert.equal(await ctl.step(-1, steps), 1.4);
   await ctl.rate(0.8);
   assert.equal(await ctl.step(-1, steps), 0.8, "below the list, down is a no-op");
+});
+
+test("budget: concurrent segments share one reservation pool, never both admitted", async () => {
+  const t = setup({ budget: 640 });
+  await t.play(item(distinct(60)));
+  await until(() => t.provider.requests.length >= 1);
+  await settle();
+  // Segment 0 (~600 chars) fits, segment 1 would overspend: only one request is ever made.
+  await playUntil(t, () => t.state.get().playback.error?.code === "budget_exceeded", 500);
+  assert.equal(t.provider.requests.length, 1);
+  assert.ok(t.state.get().usage.chars_today <= 640);
+});
+
+test("provider attempts run one at a time", async () => {
+  let live = 0;
+  let maxLive = 0;
+  const provider = new FakeProvider({ secondsPerChar: 0.01, chunkMs: 100 });
+  const orig = provider.synthesize.bind(provider);
+  provider.synthesize = (req) => {
+    live++;
+    maxLive = Math.max(maxLive, live);
+    const s = orig(req);
+    const iter = s[Symbol.asyncIterator].bind(s);
+    s[Symbol.asyncIterator] = () => {
+      const it = iter();
+      return {
+        next: async () => {
+          const r = await it.next();
+          if (r.done) live--;
+          return r;
+        },
+        return: it.return?.bind(it),
+      } as AsyncIterator<SynthChunk>;
+    };
+    return s;
+  };
+  const t = setup({ provider });
+  await t.play(item(distinct(60)));
+  await playUntil(t, () => provider.requests.length >= 3, 500);
+  assert.equal(maxLive, 1);
+});
+
+test("a mid-stream failure anchors at the last sentence actually heard and drops queued audio", async () => {
+  let n = 0;
+  const provider = new FakeProvider({
+    secondsPerChar: 0.01,
+    chunkMs: 100,
+    failAfterChunks: () => (n++ === 0 ? 8 : undefined),
+  });
+  const t = setup({ provider });
+  await t.play(
+    item("First sentence here. Second sentence here. Third sentence remains. Fourth one too."),
+  );
+  await until(() => t.state.get().playback.status === "error");
+  // The playhead never advanced: recovery must start at the very first sentence.
+  assert.equal(t.anchors.get("01ITEM")?.text_cp, 0);
+  assert.ok(
+    t.sink.calls.some((c) => c.startsWith("flush ")),
+    "queued audio dropped",
+  );
+  await t.ctl.resume();
+  await until(() => provider.requests.length === 2);
+  assert.equal(provider.requests[1]?.text.startsWith("First sentence"), true);
+});
+
+test("shutdown during a retry backoff starts no further request", async () => {
+  let n = 0;
+  const provider = new FakeProvider({
+    onRequest: () => (n++ === 0 ? new ProviderError("error", "503", 503) : undefined),
+  });
+  const t = setup({ provider, retryDelaysMs: [200, 200, 200, 200] });
+  await t.play(item("Will fail once then shut down."));
+  await until(() => provider.requests.length === 1);
+  await new Promise((r) => setTimeout(r, 20));
+  await t.synth.shutdown();
+  await new Promise((r) => setTimeout(r, 400));
+  assert.equal(provider.requests.length, 1);
 });

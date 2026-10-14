@@ -481,7 +481,6 @@ export class PlaybackController {
     const chunk = this.o.chunkFrames ?? SAMPLE_RATE / 10;
     let k = segment;
     let c = textCp;
-    let enqueuedOf: { buf: AudioBuffer; pieceStart: number; frame: number } | null = null;
     try {
       for (; k < s.script.segments.length; k++, c = 0) {
         if (this.stale(s, gen)) return;
@@ -514,18 +513,21 @@ export class PlaybackController {
             const at = s.cursor;
             s.cursor += n;
             f += n;
-            enqueuedOf = { buf, pieceStart, frame: f };
             await s.sink.enqueue(s.id, at, bytes);
             continue;
           }
           if (buf.done) {
             if (buf.error) {
-              const heard = enqueuedOf && enqueuedOf.buf === buf ? enqueuedOf : null;
-              const charAt = heard
-                ? heard.pieceStart + charForFrame(buf.alignment, heard.frame)
-                : pieceStart;
-              const restart = sentenceStartAt(s.script.segments[k]?.text ?? "", charAt);
-              throw new FeedError(buf.error, this.anchorAt(s, k, restart));
+              // Spec 05: recover from the last complete sentence actually heard, never the queued end.
+              // Queued audio is dropped so the resumed feed cannot overlap it.
+              const at = this.locateFrame(s, s.position);
+              const heardCp = at
+                ? at.range.pieceStart + charForFrame(at.range.buf.alignment, at.pieceFrame)
+                : c;
+              const heardSeg = at ? at.range.segment : k;
+              const restart = sentenceStartAt(s.script.segments[heardSeg]?.text ?? "", heardCp);
+              await s.sink.flush(s.id).catch(() => {});
+              throw new FeedError(buf.error, this.anchorAt(s, heardSeg, restart));
             }
             break;
           }

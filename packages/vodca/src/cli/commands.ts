@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { connect, type ItemSummary, RpcFailure, type State } from "vodca-client";
 import { Daemon, DaemonAlreadyRunning } from "../daemon/daemon.ts";
-import { isLoaded, stopAgent } from "../platform/launchd.ts";
+import { isLoaded, readPlistRoot, stopAgent } from "../platform/launchd.ts";
 import { createLogger, levelFromEnv } from "../platform/log.ts";
 import { resolvePaths } from "../platform/paths.ts";
 import { VERSION } from "../version.ts";
@@ -225,7 +225,9 @@ export async function main(argv: string[]): Promise<number> {
       }
       case "stop": {
         // An installed agent is unloaded, otherwise KeepAlive would start it again right away.
-        if (isLoaded(DAEMON_LABEL)) {
+        // Only when that agent serves this root: a VODCA_HOME daemon must not unload the default one.
+        const thisRoot = process.env["VODCA_HOME"] ?? "";
+        if (isLoaded(DAEMON_LABEL) && readPlistRoot(DAEMON_LABEL) === thisRoot) {
           const r = stopAgent(DAEMON_LABEL);
           (r.ok ? out : err)(r.message);
           return r.ok ? 0 : 1;

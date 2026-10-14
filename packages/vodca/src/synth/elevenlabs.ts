@@ -51,6 +51,11 @@ export class ElevenLabsProvider implements TtsProvider {
       if (req.nextText) body["next_text"] = req.nextText;
       const ctrl = new AbortController();
       const onAbort = () => ctrl.abort();
+      if (req.signal.aborted) {
+        const err = new ProviderError("error", "aborted");
+        rejectMeta(err);
+        throw err;
+      }
       req.signal.addEventListener("abort", onAbort, { once: true });
       let timer = setTimeout(
         () => ctrl.abort(new Error("first byte timeout")),

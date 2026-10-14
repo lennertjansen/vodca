@@ -46,3 +46,32 @@ test("stop unloads a KeepAlive agent so it stays down, start loads it again, log
     rmSync(home, { recursive: true, force: true });
   }
 });
+
+test("plist root is read back: default root is empty, VODCA_HOME is the path", async () => {
+  const { mkdtempSync, rmSync, writeFileSync, mkdirSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { plistPath, readPlistRoot, renderPlist } = await import("./launchd.ts");
+  const home = mkdtempSync(join(tmpdir(), "vodca-plist-"));
+  try {
+    mkdirSync(join(home, "Library", "LaunchAgents"), { recursive: true });
+    writeFileSync(
+      plistPath("a", home),
+      renderPlist({ label: "a", program: ["/x"], logPath: "/l" }),
+    );
+    writeFileSync(
+      plistPath("b", home),
+      renderPlist({
+        label: "b",
+        program: ["/x"],
+        logPath: "/l",
+        env: { VODCA_HOME: "/tmp/root b" },
+      }),
+    );
+    assert.equal(readPlistRoot("a", home), "");
+    assert.equal(readPlistRoot("b", home), "/tmp/root b");
+    assert.equal(readPlistRoot("c", home), null);
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});

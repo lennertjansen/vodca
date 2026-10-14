@@ -12,6 +12,7 @@ import { acquireLock } from "../platform/lock.ts";
 import type { Logger } from "../platform/log.ts";
 import type { Paths } from "../platform/paths.ts";
 import { RemoteSink } from "../sink/remote-sink.ts";
+import { renderedOf } from "../speech/chars.ts";
 import { buildScript } from "../speech/script.ts";
 import { SegmentCache } from "../synth/cache.ts";
 import { ElevenLabsProvider } from "../synth/elevenlabs.ts";
@@ -193,8 +194,24 @@ export class Daemon {
           ErrorCode.noItem,
           ref === "latest" ? "inbox is empty" : `no item ${ref}`,
         );
-      // Spec 06: no explicit position resumes from the anchor when it belongs to this item.
-      const from = this.playback.anchorFor(item.id) ?? undefined;
+      const segment = num(p, "segment");
+      const offsetCp = num(p, "offset_cp");
+      let from: Anchor | undefined;
+      if (segment !== null) {
+        // Explicit position: item offset inside that segment, mapped to the segment's text.
+        const script = buildScript(item.text, { maxChars: this.config.limits.max_item_chars });
+        const seg = script.segments[segment];
+        if (!seg) throw new RpcFault(ErrorCode.invalidPosition, `no segment ${segment}`);
+        const item_cp = Math.max(
+          seg.src_start,
+          Math.min(offsetCp ?? seg.src_start, seg.src_end - 1),
+        );
+        const text_cp = offsetCp === null ? 0 : renderedOf(seg.spans, item_cp);
+        from = { segment, text_cp, offset_cp: offsetCp === null ? seg.src_start : item_cp };
+      } else {
+        // Spec 06: no explicit position resumes from the anchor when it belongs to this item.
+        from = this.playback.anchorFor(item.id) ?? undefined;
+      }
       await this.startPlayback(item, from);
       return { item_id: item.id };
     });
@@ -394,8 +411,9 @@ export class Daemon {
     if (this.stopping) return this.stopping;
     this.stopping = (async () => {
       this.log.info("daemon stopping");
-      this.synth.shutdown();
+      const drained = this.synth.shutdown();
       await this.playback.stop().catch(() => {});
+      await drained;
       this.spool.stop();
       if (this.maintenance) clearInterval(this.maintenance);
       await this.server.close();
