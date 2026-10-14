@@ -409,7 +409,8 @@ export class PlaybackController {
       status: "loading",
       item_id: s.item.id,
       segment,
-      frame: 0,
+      // Exact starts know their frame; otherwise the first position report fills it in.
+      frame: exact?.frame ?? 0,
       offset_cp: offset,
       paused_reason: null,
       error: null,
