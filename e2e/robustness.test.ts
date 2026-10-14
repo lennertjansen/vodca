@@ -306,3 +306,43 @@ test("method params are validated: wrong types get invalid params, not a handler
     await h.stop();
   }
 });
+
+test("daemon stop under VODCA_HOME never touches the launchd job of another root", async () => {
+  const h = await startDaemon();
+  try {
+    const bin = mkdtempSync(join(tmpdir(), "vodca-fakelaunchctl-"));
+    const calls = join(bin, "calls.log");
+    writeFileSync(
+      join(bin, "launchctl"),
+      `#!/bin/sh\necho "$@" >> "${calls}"\ncase "$1" in print) exit 0;; esac\nexit 0\n`,
+      { mode: 0o755 },
+    );
+    // Pretend a default-root daemon agent is installed: an empty env means the default root.
+    const agents = join(h.home, "fakehome", "Library", "LaunchAgents");
+    const { mkdirSync } = await import("node:fs");
+    mkdirSync(agents, { recursive: true });
+    writeFileSync(
+      join(agents, "dev.vodca.daemon.plist"),
+      "<plist><dict><key>Label</key><string>dev.vodca.daemon</string></dict></plist>",
+    );
+    const r = spawnSync(BIN, ["daemon", "stop"], {
+      env: {
+        ...process.env,
+        VODCA_HOME: h.home,
+        HOME: join(h.home, "fakehome"),
+        PATH: `${bin}:${process.env["PATH"]}`,
+      },
+      encoding: "utf8",
+    });
+    assert.equal(r.status, 0, r.stderr);
+    const log = existsSync(calls) ? readFileSync(calls, "utf8") : "";
+    assert.doesNotMatch(log, /bootout/, "the other root's job was not unloaded");
+    await new Promise<void>((res) => {
+      if (h.daemon.exitCode !== null) return res();
+      h.daemon.once("exit", () => res());
+    });
+    assert.notEqual(h.daemon.exitCode, null, "this root's daemon shut down over its socket");
+  } finally {
+    await h.stop();
+  }
+});

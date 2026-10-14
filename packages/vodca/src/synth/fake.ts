@@ -1,4 +1,5 @@
 import {
+  ProviderError,
   SAMPLE_RATE,
   type SynthChunk,
   type SynthMeta,
@@ -13,6 +14,8 @@ export interface FakeOptions {
   chunkMs?: number;
   /** Called per request; return a rejection to simulate failures. */
   onRequest?: (req: SynthRequest, index: number) => Error | undefined;
+  /** Called per request; a number makes the stream break after that many chunks. */
+  failAfterChunks?: (index: number) => number | undefined;
 }
 
 /** Deterministic provider for tests: a 440 Hz tone, alignment spaced evenly. */
@@ -30,6 +33,7 @@ export class FakeProvider implements TtsProvider {
     const index = this.requests.length;
     this.requests.push(req);
     const failure = this.o.onRequest?.(req, index);
+    const breakAfter = this.o.failAfterChunks?.(index);
     const secondsPerChar = this.o.secondsPerChar ?? 0.05;
     const chunkMs = this.o.chunkMs ?? 100;
     const chars = [...req.text];
@@ -48,7 +52,11 @@ export class FakeProvider implements TtsProvider {
       const framesPerChunk = Math.round((SAMPLE_RATE * chunkMs) / 1000);
       let frame = 0;
       let charIdx = 0;
+      let sent = 0;
       while (frame < totalFrames) {
+        if (breakAfter !== undefined && sent >= breakAfter)
+          throw new ProviderError("error", "stream broke", 0);
+        sent++;
         if (req.signal.aborted) throw new Error("aborted");
         const n = Math.min(framesPerChunk, totalFrames - frame);
         const pcm = new Uint8Array(n * 2);

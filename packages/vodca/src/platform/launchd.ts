@@ -163,6 +163,16 @@ export function agentStatus(
   return { installed, running: r.status === 0 && pid !== undefined, pid: pid ? Number(pid) : null };
 }
 
+/** The VODCA_HOME an installed agent runs with, "" for the default root, null when not installed. */
+export function readPlistRoot(label: string, home = homedir()): string | null {
+  const path = plistPath(label, home);
+  if (!existsSync(path)) return null;
+  const xml = readFileSync(path, "utf8");
+  const dict = /<key>EnvironmentVariables<\/key>\s*<dict>([\s\S]*?)<\/dict>/.exec(xml)?.[1] ?? "";
+  const m = /<key>VODCA_HOME<\/key>\s*<string>([\s\S]*?)<\/string>/.exec(dict);
+  return m ? unescapeXml(m[1] ?? "") : "";
+}
+
 export function readPlistProgram(label: string, home = homedir()): string[] | null {
   const path = plistPath(label, home);
   if (!existsSync(path)) return null;

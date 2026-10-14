@@ -24,7 +24,16 @@ export const methods = {
     result: z.array(ItemSummarySchema),
   },
   "inbox.get": { params: z.object({ id: z.string().min(1) }), result: ItemWithScriptSchema },
-  play: { params: z.object({ item: z.string().min(1).optional() }).optional(), result: ItemRef },
+  play: {
+    params: z
+      .object({
+        item: z.string().min(1).optional(),
+        segment: z.number().int().nonnegative().optional(),
+        offset_cp: z.number().int().nonnegative().optional(),
+      })
+      .optional(),
+    result: ItemRef,
+  },
   speak: {
     params: z.object({
       text: z.string().min(1),
@@ -48,7 +57,7 @@ export const methods = {
   },
 } as const;
 
-/** Daemon to helper requests. The helper answers `{ ok: true }`. */
+/** Daemon to helper requests, params only. Results are in `sinkResults`. */
 export const sinkMethods = {
   "sink.open": StreamId.extend({ sample_rate: z.literal(24000), channels: z.literal(1) }),
   "sink.enqueue": StreamId.extend({
@@ -61,6 +70,18 @@ export const sinkMethods = {
   "sink.resume": StreamId,
   "sink.rate": StreamId.extend({ value: z.number().min(0.5).max(3) }),
   "sink.close": StreamId,
+} as const;
+
+/** Results the helper returns. `sink.rate` reports the exact frame it froze at. */
+export const sinkResults = {
+  "sink.open": Ok,
+  "sink.enqueue": Ok,
+  "sink.end": Ok,
+  "sink.flush": Ok,
+  "sink.pause": Ok,
+  "sink.resume": Ok,
+  "sink.rate": Ok.extend({ frame: z.number().int().nonnegative().optional() }),
+  "sink.close": Ok,
 } as const;
 
 /** Helper to daemon notifications. */

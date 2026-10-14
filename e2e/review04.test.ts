@@ -95,3 +95,33 @@ test("the daily budget from config blocks requests once reached, capture continu
   assert.ok(s.usage.chars_today <= 2000);
   await h.runAsync(["stop"]);
 });
+
+test("play accepts an explicit segment and item offset", async () => {
+  const text = Array.from(
+    { length: 40 },
+    (_, i) => `Sentence number ${i} is here for the position test.`,
+  ).join(" ");
+  const r = await h.runAsync(["say", text]);
+  assert.equal(r.code, 0, r.stderr);
+  const id = r.stdout.trim().split(" ")[1] ?? "";
+  await h.runAsync(["stop"]);
+  const c = await h.client();
+  const got = await c.request<ItemWithScript>("inbox.get", { id });
+  const seg = got.script.segments[1];
+  assert.ok(seg);
+  const target = seg.src_start + 30;
+  await c.request("play", { item: id, segment: 1, offset_cp: target });
+  await waitFor(async () => (await status()).playback.item_id === id);
+  const s = await status();
+  assert.equal(s.playback.segment, 1);
+  assert.ok(
+    s.playback.offset_cp >= target - 2 && s.playback.offset_cp <= target + 40,
+    `offset ${s.playback.offset_cp}`,
+  );
+  await assert.rejects(
+    c.request("play", { item: id, segment: 99 }),
+    (e: { code?: number }) => e.code === -32022,
+  );
+  c.close();
+  await h.runAsync(["stop"]);
+});
