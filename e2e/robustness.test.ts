@@ -1,0 +1,270 @@
+import assert from "node:assert/strict";
+import { spawn, spawnSync } from "node:child_process";
+import {
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { connect as netConnect } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { connect, type ItemSummary } from "vodca-client";
+import { BIN, fixture, startDaemon, waitFor } from "./harness.ts";
+
+const hookEnv = (home: string) => ({ ...process.env, VODCA_HOME: home });
+
+test("hook never waits on a stalled daemon", async () => {
+  const h = await startDaemon();
+  try {
+    const pid = h.daemon.pid;
+    assert.ok(pid);
+    process.kill(pid, "SIGSTOP");
+    try {
+      const t = performance.now();
+      const r = spawnSync(BIN, ["hook", "claude-code"], {
+        env: hookEnv(h.home),
+        input: fixture("hooks/claude-code/stop-ghostty.json"),
+        encoding: "utf8",
+        timeout: 5000,
+      });
+      const ms = performance.now() - t;
+      assert.equal(r.status, 0);
+      assert.equal(r.stdout, "");
+      assert.ok(ms < 150, `hook took ${ms.toFixed(0)} ms with a stalled daemon`);
+    } finally {
+      process.kill(pid, "SIGCONT");
+    }
+  } finally {
+    await h.stop();
+  }
+});
+
+test("hook median latency stays inside the 50 ms budget", () => {
+  const home = mkdtempSync(join(tmpdir(), "vodca-e2e-budget-"));
+  try {
+    const input = fixture("hooks/claude-code/stop-ghostty.json");
+    const times: number[] = [];
+    for (let i = 0; i < 11; i++) {
+      const t = performance.now();
+      const r = spawnSync(BIN, ["hook", "claude-code"], { env: hookEnv(home), input });
+      times.push(performance.now() - t);
+      assert.equal(r.status, 0);
+    }
+    times.sort((a, b) => a - b);
+    const median = times[5] ?? Number.POSITIVE_INFINITY;
+    assert.ok(median < 50, `median ${median.toFixed(0)} ms`);
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("oversized stdin is capped without copying it repeatedly", () => {
+  const home = mkdtempSync(join(tmpdir(), "vodca-e2e-cap-"));
+  try {
+    const t = performance.now();
+    const r = spawnSync(BIN, ["hook", "claude-code"], {
+      env: hookEnv(home),
+      input: "x".repeat(32 * 1024 * 1024),
+    });
+    const ms = performance.now() - t;
+    assert.equal(r.status, 0);
+    assert.ok(ms < 250, `32 MiB took ${ms.toFixed(0)} ms`);
+    const files = readdirSync(join(home, "spool")).filter((n) => n.endsWith(".json"));
+    assert.equal(files.length, 1);
+    const env = JSON.parse(readFileSync(join(home, "spool", files[0] ?? ""), "utf8"));
+    assert.equal(env.payload_raw.length, 4 * 1024 * 1024);
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("a second daemon refuses to start and leaves the first one's socket alone", async () => {
+  const h = await startDaemon();
+  try {
+    const inode = statSync(h.socket).ino;
+    const r = spawnSync(BIN, ["daemon", "run"], {
+      env: hookEnv(h.home),
+      encoding: "utf8",
+      timeout: 5000,
+    });
+    assert.notEqual(r.status, 0);
+    assert.match(r.stderr, /already running/);
+    assert.equal(statSync(h.socket).ino, inode);
+    const c = await h.client();
+    c.close();
+  } finally {
+    await h.stop();
+  }
+});
+
+test("a stale socket and lock from a dead daemon do not block startup", async () => {
+  const home = mkdtempSync(join(tmpdir(), "vodca-e2e-stale-"));
+  try {
+    writeFileSync(join(home, "vodcad.lock"), "999999\n");
+    writeFileSync(join(home, "vodcad.sock"), "");
+    const d = spawn(BIN, ["daemon", "run"], { env: hookEnv(home), stdio: "ignore" });
+    const c = await waitFor(async () =>
+      connect(join(home, "vodcad.sock"), { client: "test", version: "0" }).catch(() => undefined),
+    );
+    await c.request("shutdown");
+    c.close();
+    await new Promise<void>((res) => d.once("exit", () => res()));
+    assert.equal(existsSync(join(home, "vodcad.sock")), false);
+    assert.equal(existsSync(join(home, "vodcad.lock")), false);
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("unknown agent names, including __proto__, are quarantined and the daemon survives", async () => {
+  const h = await startDaemon();
+  try {
+    for (const agent of ["__proto__", "constructor", "nope"]) {
+      spawnSync(BIN, ["hook", agent], {
+        env: hookEnv(h.home),
+        input: fixture("hooks/claude-code/stop-ghostty.json"),
+      });
+    }
+    const q = join(h.home, "spool", "quarantine");
+    const reasons = await waitFor(async () => {
+      const files = readdirSync(q).filter((n) => n.endsWith(".reason"));
+      return files.length === 3 ? files : undefined;
+    });
+    for (const f of reasons) assert.match(readFileSync(join(q, f), "utf8"), /unknown agent/);
+    assert.equal(h.daemon.exitCode, null);
+    const c = await h.client();
+    c.close();
+  } finally {
+    await h.stop();
+  }
+});
+
+test("an envelope with an invalid timestamp is quarantined at startup instead of crashing", async () => {
+  const home = mkdtempSync(join(tmpdir(), "vodca-e2e-baddate-"));
+  try {
+    spawnSync(BIN, ["hook", "claude-code"], {
+      env: hookEnv(home),
+      input: fixture("hooks/claude-code/stop-ghostty.json"),
+    });
+    const spool = join(home, "spool");
+    const name = readdirSync(spool).find((n) => n.endsWith(".json")) ?? "";
+    const env = JSON.parse(readFileSync(join(spool, name), "utf8"));
+    env.received_at = "not-a-date";
+    writeFileSync(join(spool, name), JSON.stringify(env));
+    const d = spawn(BIN, ["daemon", "run"], { env: hookEnv(home), stdio: "ignore" });
+    const c = await waitFor(async () =>
+      connect(join(home, "vodcad.sock"), { client: "test", version: "0" }).catch(() => undefined),
+    );
+    assert.equal(existsSync(join(spool, "quarantine", `${name}.reason`)), true);
+    assert.equal(d.exitCode, null);
+    await c.request("shutdown");
+    c.close();
+    await new Promise<void>((res) => d.once("exit", () => res()));
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("daemon stop does not wait for idle clients to disconnect", async () => {
+  const h = await startDaemon();
+  const idle = netConnect(h.socket);
+  await new Promise<void>((r) => idle.once("connect", () => r()));
+  try {
+    const t = performance.now();
+    const c = await h.client();
+    await c.request("shutdown");
+    c.close();
+    await new Promise<void>((r) => {
+      if (h.daemon.exitCode !== null) return r();
+      h.daemon.once("exit", () => r());
+    });
+    const ms = performance.now() - t;
+    assert.ok(ms < 1500, `daemon took ${ms.toFixed(0)} ms to exit with an idle client`);
+  } finally {
+    idle.destroy();
+    await h.stop();
+  }
+});
+
+test("requests without jsonrpc 2.0 are rejected as invalid", async () => {
+  const h = await startDaemon();
+  try {
+    const s = netConnect(h.socket);
+    await new Promise<void>((r) => s.once("connect", () => r()));
+    const lines: Record<string, unknown>[] = [];
+    let buf = "";
+    s.on("data", (d) => {
+      buf += d.toString();
+      let nl = buf.indexOf("\n");
+      while (nl >= 0) {
+        lines.push(JSON.parse(buf.slice(0, nl)));
+        buf = buf.slice(nl + 1);
+        nl = buf.indexOf("\n");
+      }
+    });
+    s.write(
+      `${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "hello", params: { client: "raw", version: "0", protocol: 1 } })}\n`,
+    );
+    s.write(`${JSON.stringify({ id: 2, method: "status" })}\n`);
+    await waitFor(async () => lines.find((l) => l["id"] === 2));
+    const reply = lines.find((l) => l["id"] === 2) as { error?: { code: number } };
+    assert.equal(reply.error?.code, -32600);
+    s.destroy();
+  } finally {
+    await h.stop();
+  }
+});
+
+test("inbox order is the same before and after a restart for same-millisecond captures", async () => {
+  const home = mkdtempSync(join(tmpdir(), "vodca-e2e-order-"));
+  const spool = join(home, "spool");
+  try {
+    const base = JSON.parse(fixture("hooks/claude-code/stop-ghostty.json"));
+    const { mkdirSync } = await import("node:fs");
+    mkdirSync(spool, { recursive: true });
+    const ids = [
+      "01M4P00000000000000000000A",
+      "01M4P00000000000000000000B",
+      "01M4P00000000000000000000C",
+      "01M4P00000000000000000000D",
+      "01M4P00000000000000000000E",
+    ];
+    ids.forEach((id, i) => {
+      const env = {
+        v: 1,
+        agent: "claude-code",
+        received_at: "2026-10-11T10:00:00.000Z",
+        cwd: "/tmp",
+        host: { bundle_id: null, entrypoint: null, term_program: null },
+        argv: [],
+        payload: { ...base, session_id: `s${i}`, last_assistant_message: `reply ${i}` },
+      };
+      writeFileSync(join(spool, `${id}.json`), JSON.stringify(env));
+    });
+    const order = async () => {
+      const d = spawn(BIN, ["daemon", "run"], { env: { ...hookEnv(home) }, stdio: "ignore" });
+      const c = await waitFor(async () =>
+        connect(join(home, "vodcad.sock"), { client: "test", version: "0" }).catch(() => undefined),
+      );
+      const list = await waitFor(async () => {
+        const l = await c.request<ItemSummary[]>("inbox.list", { limit: 10 });
+        return l.length === 5 ? l : undefined;
+      });
+      await c.request("shutdown");
+      c.close();
+      await new Promise<void>((r) => d.once("exit", () => r()));
+      return list.map((i) => i.id);
+    };
+    const first = await order();
+    const second = await order();
+    assert.deepEqual(first, [...ids].reverse());
+    assert.deepEqual(second, first);
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});

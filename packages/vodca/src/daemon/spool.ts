@@ -23,13 +23,13 @@ export interface SpoolOptions {
   onItem?: (id: string) => void;
 }
 
-/** Consumes envelope files in ULID order. Parsed ones become items, bad ones go to quarantine. */
+const ULID_FILE = /^[0-9A-HJKMNP-TV-Z]{26}\.json$/;
+
+/** Consumes envelope files in ULID order. Parsed ones become items keyed by the envelope ULID, bad ones go to quarantine. */
 export class Spool {
   private readonly o: SpoolOptions;
   private watcher: FSWatcher | null = null;
   private timer: NodeJS.Timeout | null = null;
-  private draining = false;
-  private again = false;
 
   constructor(opts: SpoolOptions) {
     this.o = opts;
@@ -52,27 +52,19 @@ export class Spool {
     if (this.timer) clearInterval(this.timer);
   }
 
-  /** Returns the number of items ingested. Serialized: concurrent calls coalesce. */
+  /** Synchronous, so it cannot re-enter. Returns the number of items ingested. */
   drain(): number {
-    if (this.draining) {
-      this.again = true;
+    let names: string[];
+    try {
+      names = readdirSync(this.o.dir)
+        .filter((n) => n.endsWith(".json") && !n.startsWith("."))
+        .sort();
+    } catch (e) {
+      this.o.log.warn("spool: cannot list", { error: String(e) });
       return 0;
     }
-    this.draining = true;
     let ingested = 0;
-    try {
-      do {
-        this.again = false;
-        const names = readdirSync(this.o.dir)
-          .filter((n) => n.endsWith(".json") && !n.startsWith("."))
-          .sort();
-        for (const name of names) {
-          if (this.consume(name)) ingested++;
-        }
-      } while (this.again);
-    } finally {
-      this.draining = false;
-    }
+    for (const name of names) if (this.consume(name)) ingested++;
     return ingested;
   }
 
@@ -83,28 +75,44 @@ export class Spool {
     try {
       raw = readFileSync(path, "utf8");
     } catch (e) {
-      this.o.log.warn("spool: unreadable", { file: name, error: String(e) });
+      this.o.log.warn("spool: unreadable, will retry", { file: name, error: String(e) });
       return false;
     }
-    const parsed = EnvelopeSchema.safeParse(safeJson(raw));
-    if (!parsed.success) {
-      this.quarantine(
-        name,
-        path,
-        `invalid envelope: ${parsed.error.issues[0]?.message ?? "unknown"}`,
-      );
+    // Validation and mapping: any failure here is the envelope's fault, so it is quarantined.
+    let mapped: ReturnType<typeof mapEnvelope>;
+    let receivedAt: Date;
+    try {
+      const parsed = EnvelopeSchema.safeParse(safeJson(raw));
+      if (!parsed.success) {
+        this.quarantine(
+          name,
+          path,
+          `invalid envelope: ${parsed.error.issues[0]?.message ?? "unknown"}`,
+        );
+        return false;
+      }
+      mapped = mapEnvelope(parsed.data);
+      receivedAt = new Date(parsed.data.received_at);
+    } catch (e) {
+      this.quarantine(name, path, `mapping failed: ${String(e)}`);
       return false;
     }
-    const mapped = mapEnvelope(parsed.data);
     if (!mapped.ok) {
       this.quarantine(name, path, mapped.reason);
       return false;
     }
-    const item = this.o.inbox.add(mapped.item, new Date(parsed.data.received_at));
+    // Persistence: failures here are the filesystem's, so the envelope stays for the next drain.
+    let item: ReturnType<Inbox["add"]>;
     try {
+      item = this.o.inbox.add(
+        mapped.item,
+        receivedAt,
+        ULID_FILE.test(name) ? name.slice(0, 26) : undefined,
+      );
       unlinkSync(path);
     } catch (e) {
-      this.o.log.warn("spool: cleanup failed", { file: name, error: String(e) });
+      this.o.log.warn("spool: ingest failed, will retry", { file: name, error: String(e) });
+      return false;
     }
     if (!item) {
       this.o.log.info("spool: duplicate dropped", { file: name });

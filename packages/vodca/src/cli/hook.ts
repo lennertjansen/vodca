@@ -1,15 +1,16 @@
-import { connect as netConnect } from "node:net";
 import { join } from "node:path";
 import { ulid } from "ulid";
-import { type Envelope, PROTOCOL_VERSION } from "vodca-client";
+import type { Envelope } from "vodca-client";
 import { writeAtomic } from "../platform/fs.ts";
 import { hostFromEnv } from "../platform/host.ts";
 import type { Paths } from "../platform/paths.ts";
-import { VERSION } from "../version.ts";
 
 export const MAX_STDIN_BYTES = 4 * 1024 * 1024;
 
-/** Spec 02. Never throws past the caller, never writes stdout. */
+/**
+ * Spec 02. Read stdin, write one envelope to the spool, return. No socket I/O: the daemon picks
+ * the file up through its directory watcher, so a slow or stalled daemon can never hold up the agent.
+ */
 export async function runHook(
   agent: string,
   argv: string[],
@@ -29,28 +30,38 @@ export async function runHook(
   if (parsed.ok) envelope.payload = parsed.value;
   else if (raw.length > 0) envelope.payload_raw = raw;
   writeAtomic(join(paths.spool, `${ulid()}.json`), JSON.stringify(envelope));
-  await nudge(paths.socket, 100);
 }
 
+/**
+ * Collects up to `cap` bytes and resolves once. Anything past the cap is read and dropped without
+ * buffering, so the writer never blocks on a full pipe.
+ */
 export function readAll(stream: NodeJS.ReadableStream, cap: number): Promise<string> {
   return new Promise((resolve) => {
-    const chunks: Buffer[] = [];
+    let chunks: Buffer[] = [];
     let size = 0;
-    const finish = () => resolve(Buffer.concat(chunks).toString("utf8"));
-    stream.on("data", (c: Buffer | string) => {
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      stream.removeListener("data", collect);
+      stream.on("data", discard);
+      const out = Buffer.concat(chunks, size).toString("utf8");
+      chunks = [];
+      resolve(out);
+    };
+    const discard = () => {};
+    const collect = (c: Buffer | string) => {
       const b = typeof c === "string" ? Buffer.from(c) : c;
-      if (size + b.length > cap) {
-        chunks.push(b.subarray(0, cap - size));
-        size = cap;
-        finish();
-        return;
-      }
-      chunks.push(b);
-      size += b.length;
-    });
-    stream.on("end", finish);
-    stream.on("error", finish);
-    stream.on("close", finish);
+      const room = cap - size;
+      chunks.push(b.length > room ? b.subarray(0, room) : b);
+      size += Math.min(b.length, room);
+      if (size >= cap) finish();
+    };
+    stream.on("data", collect);
+    stream.once("end", finish);
+    stream.once("error", finish);
+    stream.once("close", finish);
   });
 }
 
@@ -61,33 +72,4 @@ function tryJson(raw: string): { ok: true; value: unknown } | { ok: false } {
   } catch {
     return { ok: false };
   }
-}
-
-/** Fire and forget: hello + spool.poll, bounded by timeoutMs. The daemon drains anyway on its own. */
-function nudge(socketPath: string, timeoutMs: number): Promise<void> {
-  return new Promise((resolve) => {
-    const done = () => {
-      clearTimeout(timer);
-      resolve();
-    };
-    const socket = netConnect(socketPath);
-    const timer = setTimeout(() => {
-      socket.destroy();
-      done();
-    }, timeoutMs);
-    socket.once("error", () => {
-      socket.destroy();
-      done();
-    });
-    socket.once("connect", () => {
-      const hello = {
-        jsonrpc: "2.0",
-        id: 1,
-        method: "hello",
-        params: { client: "hook", version: VERSION, protocol: PROTOCOL_VERSION },
-      };
-      const poll = { jsonrpc: "2.0", method: "spool.poll" };
-      socket.end(`${JSON.stringify(hello)}\n${JSON.stringify(poll)}\n`, () => done());
-    });
-  });
 }

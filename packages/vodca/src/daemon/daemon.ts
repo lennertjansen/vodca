@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { ErrorCode, type Item, type ItemSummary } from "vodca-client";
 import { ensureDir } from "../platform/fs.ts";
 import { elevenLabsKey } from "../platform/keychain.ts";
+import { acquireLock } from "../platform/lock.ts";
 import type { Logger } from "../platform/log.ts";
 import type { Paths } from "../platform/paths.ts";
 import { RemoteSink } from "../sink/remote-sink.ts";
@@ -25,6 +26,18 @@ export interface DaemonOptions {
   /** Test seam: replaces the ElevenLabs provider. */
   provider?: TtsProvider;
   env?: NodeJS.ProcessEnv;
+  /** Spec 01: hourly. Tests shorten it. */
+  maintenanceIntervalMs?: number;
+  inboxMaxAgeDays?: number;
+}
+
+export class DaemonAlreadyRunning extends Error {
+  readonly pid: number | null;
+  constructor(pid: number | null) {
+    super(`vodca daemon already running${pid ? ` (pid ${pid})` : ""}`);
+    this.name = "DaemonAlreadyRunning";
+    this.pid = pid;
+  }
 }
 
 /** Wires config, inbox, spool, playback and the RPC server. */
@@ -42,6 +55,9 @@ export class Daemon {
   private provider: TtsProvider | null = null;
   private sink: RemoteSink | null = null;
   private sinkConn: Connection | null = null;
+  private readonly releaseLock: () => void;
+  private readonly maintenanceIntervalMs: number;
+  private maintenance: NodeJS.Timeout | null = null;
   private stopping: Promise<void> | null = null;
   private resolveStopped: (() => void) | null = null;
   readonly stopped: Promise<void>;
@@ -51,6 +67,11 @@ export class Daemon {
     this.paths = opts.paths;
     this.env = opts.env ?? process.env;
     this.injectedProvider = opts.provider;
+    // Ownership first: nothing mutable is loaded unless this process is the only daemon for the root.
+    const lock = acquireLock(opts.paths.lock);
+    if (!lock.ok) throw new DaemonAlreadyRunning(lock.pid);
+    this.releaseLock = lock.release;
+    this.maintenanceIntervalMs = opts.maintenanceIntervalMs ?? 3_600_000;
     for (const dir of [
       opts.paths.spool,
       opts.paths.quarantine,
@@ -62,7 +83,11 @@ export class Daemon {
     const loaded = loadConfig(opts.paths.config);
     this.config = loaded.config;
     for (const w of loaded.warnings) opts.log.warn(w);
-    this.inbox = new Inbox({ dir: opts.paths.inbox, log: opts.log });
+    this.inbox = new Inbox({
+      dir: opts.paths.inbox,
+      log: opts.log,
+      ...(opts.inboxMaxAgeDays !== undefined ? { maxAgeDays: opts.inboxMaxAgeDays } : {}),
+    });
     this.spool = new Spool({
       dir: opts.paths.spool,
       quarantineDir: opts.paths.quarantine,
@@ -243,9 +268,23 @@ export class Daemon {
     return this.sink;
   }
 
+  /** Retention on an idle daemon, and keep latest_item_id pointing at something that exists. */
+  maintain(): void {
+    this.inbox.prune();
+    const latest = this.inbox.latest()?.id ?? null;
+    if (this.state.get().latest_item_id !== latest)
+      this.state.update((s) => ({ ...s, latest_item_id: latest }));
+  }
+
   async start(): Promise<void> {
-    await this.server.listen();
+    try {
+      await this.server.listen();
+    } catch (e) {
+      this.releaseLock();
+      throw e;
+    }
     this.spool.start();
+    this.maintenance = setInterval(() => this.maintain(), this.maintenanceIntervalMs);
     this.log.info("daemon started", {
       version: VERSION,
       items: this.inbox.size(),
@@ -259,7 +298,9 @@ export class Daemon {
       this.log.info("daemon stopping");
       await this.playback.stop().catch(() => {});
       this.spool.stop();
+      if (this.maintenance) clearInterval(this.maintenance);
       await this.server.close();
+      this.releaseLock();
       this.resolveStopped?.();
     })();
     return this.stopping;

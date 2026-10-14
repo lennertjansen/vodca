@@ -54,3 +54,77 @@ test("partial lines are buffered until newline", async () => {
   s.end();
   server.close();
 });
+
+async function rawServer(onSocket: (s: import("node:net").Socket) => void) {
+  const { createServer } = await import("node:net");
+  const path = join(
+    tmpdir(),
+    `vodca-raw-${process.pid}-${Math.random().toString(36).slice(2)}.sock`,
+  );
+  const server = createServer(onSocket);
+  await new Promise<void>((r) => server.listen(path, r));
+  return { path, close: () => new Promise<void>((r) => server.close(() => r())) };
+}
+
+test("an oversized response rejects the pending request instead of crashing", async () => {
+  const srv = await rawServer((socket) => {
+    const link = new JsonRpcLink(socket);
+    link.on("request", (id: number, method: string) => {
+      if (method === "hello")
+        link.respond(id, { daemon_version: "t", build: "t", protocol: 1, state: null });
+      else socket.write(`{"jsonrpc":"2.0","id":${id},"result":"${"x".repeat(1_200_000)}"}\n`);
+    });
+  });
+  try {
+    const c = await connect(srv.path, { client: "test", version: "0" });
+    await assert.rejects(c.request("big"), /too long|closed/);
+  } finally {
+    await srv.close();
+  }
+});
+
+test("local close rejects pending requests immediately even if the peer stays open", async () => {
+  const srv = await rawServer((socket) => {
+    const link = new JsonRpcLink(socket);
+    link.on("request", (id: number, method: string) => {
+      if (method === "hello")
+        link.respond(id, { daemon_version: "t", build: "t", protocol: 1, state: null });
+    });
+  });
+  try {
+    const c = await connect(srv.path, { client: "test", version: "0" });
+    const pending = c.request("never-answered");
+    c.close();
+    const t = performance.now();
+    await assert.rejects(pending, /closed/);
+    assert.ok(performance.now() - t < 100);
+  } finally {
+    await srv.close();
+  }
+});
+
+test("line cap counts UTF-8 bytes, not UTF-16 code units", async () => {
+  let closed = false;
+  const srv = await rawServer((socket) => {
+    const link = new JsonRpcLink(socket);
+    link.on("close", () => {
+      closed = true;
+    });
+  });
+  try {
+    const { connect: netConnect } = await import("node:net");
+    const s = netConnect(srv.path);
+    await new Promise<void>((r) => s.once("connect", () => r()));
+    s.on("error", () => {});
+    // 600,000 two-byte characters: 1.2 MB on the wire, 600 k UTF-16 units.
+    s.write(
+      `${JSON.stringify({ jsonrpc: "2.0", method: "n", params: { t: "é".repeat(600_000) } })}\n`,
+    );
+    const deadline = Date.now() + 2000;
+    while (!closed && Date.now() < deadline) await new Promise((r) => setTimeout(r, 10));
+    assert.equal(closed, true);
+    s.destroy();
+  } finally {
+    await srv.close();
+  }
+});

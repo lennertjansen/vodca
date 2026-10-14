@@ -67,3 +67,30 @@ test("prunes by count and age", () => {
     rmSync(dir, { recursive: true });
   }
 });
+
+test("explicit ids are kept, ordering is by id live and after reload, a replayed id is a duplicate", () => {
+  const dir = mkdtempSync(join(tmpdir(), "vodca-inbox-"));
+  try {
+    const inbox = new Inbox({ dir, maxAgeDays: 100000 });
+    const t = new Date("2026-01-01T00:00:00Z");
+    inbox.add(partial("b"), t, "01M4P00000000000000000000B");
+    inbox.add(partial("a"), t, "01M4P00000000000000000000A");
+    inbox.add(partial("c"), t, "01M4P00000000000000000000C");
+    const live = inbox.list().map((i) => i.id);
+    assert.deepEqual(live, [
+      "01M4P00000000000000000000C",
+      "01M4P00000000000000000000B",
+      "01M4P00000000000000000000A",
+    ]);
+    assert.equal(
+      new Inbox({ dir, maxAgeDays: 100000 })
+        .list()
+        .map((i) => i.id)
+        .join(),
+      live.join(),
+    );
+    assert.equal(inbox.add(partial("other text"), t, "01M4P00000000000000000000B"), null);
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
+});
