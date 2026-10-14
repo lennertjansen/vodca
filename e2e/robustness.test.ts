@@ -283,3 +283,25 @@ test("SIGHUP reloads config instead of killing the daemon", async () => {
     await h.stop();
   }
 });
+
+test("method params are validated: wrong types get invalid params, not a handler crash", async () => {
+  const h = await startDaemon();
+  try {
+    const c = await h.client();
+    for (const [method, params] of [
+      ["inbox.get", {}],
+      ["inbox.list", { limit: "ten" }],
+      ["speak", { text: "" }],
+      ["sink.register", { formats: ["mp3"], sample_rates: [24000] }],
+    ] as const) {
+      await assert.rejects(
+        c.request(method, params),
+        (e: { code?: number }) => e.code === -32602,
+        method,
+      );
+    }
+    c.close();
+  } finally {
+    await h.stop();
+  }
+});

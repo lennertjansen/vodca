@@ -5,12 +5,32 @@ import {
   ErrorCode,
   HelloParamsSchema,
   JsonRpcLink,
+  methods,
   PROTOCOL_VERSION,
   type RpcError,
   type State,
+  sinkNotifications,
 } from "vodca-client";
+import type { z } from "zod";
 import { ensureDir } from "../platform/fs.ts";
 import type { Logger } from "../platform/log.ts";
+
+/** Spec 03: params are checked against the method's schema before any handler sees them. */
+function validParams(method: string, params: unknown): unknown {
+  const schema =
+    (methods as Record<string, { params: z.ZodType } | undefined>)[method]?.params ??
+    (sinkNotifications as Record<string, z.ZodType | undefined>)[method];
+  if (!schema) return params;
+  const r = schema.safeParse(params);
+  if (!r.success) {
+    const issue = r.error.issues[0];
+    throw new RpcFault(
+      ErrorCode.invalidParams,
+      `invalid params for ${method}: ${issue ? `${issue.path.join(".") || "params"} ${issue.message}` : "invalid"}`,
+    );
+  }
+  return r.data;
+}
 
 export class RpcFault extends Error {
   readonly code: number;
@@ -130,7 +150,7 @@ export class RpcServer {
       } else {
         const h = this.handlers.get(method);
         if (!h) throw new RpcFault(ErrorCode.methodNotFound, `method not found: ${method}`);
-        result = await h(params, conn);
+        result = await h(validParams(method, params), conn);
       }
       if (id !== null) conn.link.respond(id, result ?? null);
     } catch (e) {
