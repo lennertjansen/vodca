@@ -10,7 +10,7 @@
   },
   "scripts": {
     "test": "node --test 'src/**/*.test.ts'",
-    "build:bin": "bun build --compile --outfile ../../dist/vodca src/cli/main.ts"
+    "build:bin": "bun build --compile --bytecode --outfile ../../dist/vodca src/cli/main.ts"
   },
   "devDependencies": {
     "@types/mdast": "^4.0.4",
