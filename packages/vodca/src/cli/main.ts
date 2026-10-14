@@ -64,13 +64,15 @@ export async function main(argv: string[]): Promise<number> {
     case "doctor": {
       let reachable = false;
       let sinkConnected = false;
+      let helper: State["helper"] = null;
       try {
         const c = await connect(paths.socket, { client: "cli", version: VERSION, timeoutMs: 1000 });
         reachable = true;
         sinkConnected = c.hello.state.sink.connected;
+        helper = c.hello.state.helper;
         c.close();
       } catch {}
-      const checks = doctorChecks(paths, reachable, sinkConnected);
+      const checks = doctorChecks(paths, reachable, sinkConnected, helper);
       for (const c of checks) out(`${c.ok ? "ok  " : "FAIL"}  ${c.name.padEnd(18)} ${c.detail}`);
       return checks.every((c) => c.ok) ? 0 : 1;
     }

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { ErrorCode, type Item, type ItemSummary } from "vodca-client";
+import { ErrorCode, HelperReportSchema, type Item, type ItemSummary } from "vodca-client";
 import { ensureDir } from "../platform/fs.ts";
 import { elevenLabsKey } from "../platform/keychain.ts";
 import { acquireLock } from "../platform/lock.ts";
@@ -55,6 +55,7 @@ export class Daemon {
   private provider: TtsProvider | null = null;
   private sink: RemoteSink | null = null;
   private sinkConn: Connection | null = null;
+  private helperConn: Connection | null = null;
   private readonly releaseLock: () => void;
   private readonly maintenanceIntervalMs: number;
   private maintenance: NodeJS.Timeout | null = null;
@@ -110,6 +111,7 @@ export class Daemon {
       onUsage: () => this.state.update((s) => ({ ...s, usage: usageTotals(opts.paths.usage) })),
       provider: () => this.getProvider(),
       sink: () => this.sink,
+      initialRate: this.config.playback.rate,
       voice: () => this.config.tts.voice,
       model: () => this.config.tts.model,
     });
@@ -202,8 +204,39 @@ export class Daemon {
       return this.state.get();
     });
     s.on("toggle", async () => {
-      await this.playback.toggle();
+      const st = this.state.get().playback.status;
+      if (st === "idle" || st === "ended" || st === "error") {
+        const latest = this.inbox.latest();
+        if (!latest) throw new RpcFault(ErrorCode.noItem, "inbox is empty");
+        await this.startPlayback(latest, 0);
+      } else {
+        await this.playback.toggle();
+      }
       return this.state.get();
+    });
+    s.on("rate.step", async (p) => {
+      const direction = num(p, "direction");
+      if (direction !== 1 && direction !== -1)
+        throw new RpcFault(ErrorCode.invalidParams, "direction must be 1 or -1");
+      await this.playback.step(direction, this.config.playback.rate_steps);
+      return this.state.get();
+    });
+    s.on("hotkeys.get", () => ({
+      hotkeys: this.config.hotkeys,
+      skip_seconds: this.config.playback.skip_seconds,
+    }));
+    s.on("helper.report", (p, conn) => {
+      const r = HelperReportSchema.safeParse(p);
+      if (!r.success) throw new RpcFault(ErrorCode.invalidParams, "invalid helper report");
+      this.helperConn = conn;
+      this.state.update((st) => ({ ...st, helper: r.data }));
+      conn.link.once("close", () => {
+        if (this.helperConn === conn) {
+          this.helperConn = null;
+          this.state.update((st) => ({ ...st, helper: null }));
+        }
+      });
+      return { ok: true };
     });
     s.on("stop", async () => {
       await this.playback.stop();

@@ -112,3 +112,34 @@ test("seek and rate through the CLI", async () => {
   assert.equal((await h.runAsync(["rate", "9"])).code, 1);
   await h.runAsync(["stop"]);
 });
+
+test("hotkey RPCs: config, helper report, toggle from idle plays latest, speed steps", async () => {
+  sink = await connectTestSink(h.socket);
+  await waitFor(async () => (await status()).sink.connected);
+  const hk = (await sink.client.request("hotkeys.get")) as {
+    hotkeys: Record<string, string>;
+    skip_seconds: number;
+  };
+  assert.equal(hk.hotkeys["speak_selection"], "ctrl+alt+cmd+s");
+  assert.equal(hk.skip_seconds, 10);
+  await sink.client.request("helper.report", {
+    version: "test",
+    accessibility: false,
+    hotkeys: [{ action: "speak_selection", chord: "ctrl+alt+cmd+s", ok: true, error: null }],
+  });
+  assert.equal((await status()).helper?.accessibility, false);
+  const doctor = await h.runAsync(["doctor"]);
+  assert.match(doctor.stdout, /FAIL\s+accessibility/);
+  assert.match(doctor.stdout, /ok\s+hotkey speak_selection\s+ctrl\+alt\+cmd\+s/);
+  await h.runAsync(["stop"]);
+  await h.runAsync(["rate", "1"]);
+  await sink.client.request("toggle");
+  await waitFor(async () => (await status()).playback.status === "playing");
+  await sink.client.request("rate.step", { direction: 1 });
+  assert.equal((await status()).playback.rate, 1.1);
+  await sink.client.request("rate.step", { direction: -1 });
+  assert.equal((await status()).playback.rate, 1);
+  await h.runAsync(["stop"]);
+  sink.close();
+  await waitFor(async () => (await status()).helper === null);
+});

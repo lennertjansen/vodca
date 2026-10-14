@@ -3,6 +3,63 @@
   "$id": "https://vodca.dev/protocol.schema.json",
   "title": "vodca protocol v1",
   "$defs": {
+    "HelperReport": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "string"
+        },
+        "accessibility": {
+          "type": "boolean"
+        },
+        "hotkeys": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "speak_selection",
+                  "toggle",
+                  "stop",
+                  "back",
+                  "forward",
+                  "faster",
+                  "slower"
+                ]
+              },
+              "chord": {
+                "type": "string"
+              },
+              "ok": {
+                "type": "boolean"
+              },
+              "error": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "action",
+              "chord",
+              "ok",
+              "error"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "version",
+        "accessibility",
+        "hotkeys"
+      ],
+      "additionalProperties": false
+    },
     "Envelope": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
@@ -16,7 +73,9 @@
           "minLength": 1
         },
         "received_at": {
-          "type": "string"
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
         },
         "cwd": {
           "type": "string"
@@ -414,6 +473,69 @@
           ],
           "additionalProperties": false
         },
+        "helper": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "version": {
+                  "type": "string"
+                },
+                "accessibility": {
+                  "type": "boolean"
+                },
+                "hotkeys": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "speak_selection",
+                          "toggle",
+                          "stop",
+                          "back",
+                          "forward",
+                          "faster",
+                          "slower"
+                        ]
+                      },
+                      "chord": {
+                        "type": "string"
+                      },
+                      "ok": {
+                        "type": "boolean"
+                      },
+                      "error": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "action",
+                      "chord",
+                      "ok",
+                      "error"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": [
+                "version",
+                "accessibility",
+                "hotkeys"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "latest_item_id": {
           "type": [
             "string",
@@ -445,6 +567,7 @@
         "revision",
         "playback",
         "sink",
+        "helper",
         "latest_item_id",
         "usage"
       ],
@@ -638,6 +761,69 @@
               ],
               "additionalProperties": false
             },
+            "helper": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "version": {
+                      "type": "string"
+                    },
+                    "accessibility": {
+                      "type": "boolean"
+                    },
+                    "hotkeys": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "action": {
+                            "type": "string",
+                            "enum": [
+                              "speak_selection",
+                              "toggle",
+                              "stop",
+                              "back",
+                              "forward",
+                              "faster",
+                              "slower"
+                            ]
+                          },
+                          "chord": {
+                            "type": "string"
+                          },
+                          "ok": {
+                            "type": "boolean"
+                          },
+                          "error": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "action",
+                          "chord",
+                          "ok",
+                          "error"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "version",
+                    "accessibility",
+                    "hotkeys"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
             "latest_item_id": {
               "type": [
                 "string",
@@ -669,6 +855,7 @@
             "revision",
             "playback",
             "sink",
+            "helper",
             "latest_item_id",
             "usage"
           ],

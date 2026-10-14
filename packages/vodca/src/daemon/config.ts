@@ -11,7 +11,15 @@ export const ConfigSchema = z.object({
       format: z.literal("pcm_24000").default("pcm_24000"),
     })
     .prefault({}),
-  playback: z.object({ rate: z.number().min(0.75).max(2).default(1) }).prefault({}),
+  playback: z
+    .object({
+      rate: z.number().min(0.75).max(2).default(1),
+      /** Speed steps for faster/slower hotkeys. Listening test 2026-10-14: 1.5 usable but not pleasant. */
+      rate_steps: z.array(z.number().min(0.75).max(2)).min(1).default([1, 1.1, 1.25, 1.4]),
+      /** Seconds moved by the back/forward hotkeys. */
+      skip_seconds: z.number().positive().max(60).default(10),
+    })
+    .prefault({}),
   capture: z
     .object({ auto_play: z.boolean().default(false), chime: z.boolean().default(false) })
     .prefault({}),
@@ -21,7 +29,18 @@ export const ConfigSchema = z.object({
       daily_char_budget: z.number().int().nonnegative().default(0),
     })
     .prefault({}),
-  hotkeys: z.record(z.string(), z.string()).prefault({}),
+  /** Provisional defaults: ctrl+alt+cmd keeps clear of Wispr Flow's ctrl+alt chords. Empty string disables. */
+  hotkeys: z
+    .object({
+      speak_selection: z.string().default("ctrl+alt+cmd+s"),
+      toggle: z.string().default("ctrl+alt+cmd+p"),
+      stop: z.string().default("ctrl+alt+cmd+period"),
+      back: z.string().default("ctrl+alt+cmd+left"),
+      forward: z.string().default("ctrl+alt+cmd+right"),
+      faster: z.string().default("ctrl+alt+cmd+up"),
+      slower: z.string().default("ctrl+alt+cmd+down"),
+    })
+    .prefault({}),
 });
 export type Config = z.infer<typeof ConfigSchema>;
 

@@ -194,3 +194,28 @@ test("rate forwards to the sink and lands in state", async () => {
   assert.equal(state.get().playback.rate, 1.5);
   assert.ok(sink.calls.some((c) => c.startsWith("rate ") && c.endsWith(" 1.5")));
 });
+
+test("speed steps up and down through the list and sticks across items", async () => {
+  const { ctl, sink, state } = setup();
+  const steps = [1, 1.1, 1.25, 1.4];
+  await ctl.play(item("First item."));
+  await settle();
+  assert.equal(await ctl.step(1, steps), 1.1);
+  assert.equal(await ctl.step(1, steps), 1.25);
+  assert.equal(await ctl.step(1, steps), 1.4);
+  assert.equal(await ctl.step(1, steps), 1.4, "clamped at the top");
+  assert.equal(await ctl.step(-1, steps), 1.25);
+  await ctl.play(item("Second item.", "01SECOND"));
+  await settle();
+  const s = ctl.current();
+  assert.ok(s);
+  assert.ok(sink.calls.includes(`rate ${s.id} 1.25`), "new stream starts at the chosen speed");
+  assert.equal(state.get().playback.rate, 1.25);
+  await ctl.stop();
+  assert.equal(state.get().playback.rate, 1.25, "idle state keeps the speed");
+  await ctl.rate(1.5);
+  assert.equal(await ctl.step(1, steps), 1.5, "above the list, up is a no-op");
+  assert.equal(await ctl.step(-1, steps), 1.4);
+  await ctl.rate(0.8);
+  assert.equal(await ctl.step(-1, steps), 0.8, "below the list, down is a no-op");
+});

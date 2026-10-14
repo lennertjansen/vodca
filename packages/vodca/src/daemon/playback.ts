@@ -18,6 +18,7 @@ export interface PlaybackOptions {
   sink: () => Sink | null;
   voice: () => string;
   model: () => string;
+  initialRate?: number;
   /** How far ahead of the playhead synthesis may run, in segments. Spec 05: 1. */
   prefetch?: number;
   chunkFrames?: number;
@@ -49,6 +50,8 @@ interface Session {
 export class PlaybackController {
   private readonly o: PlaybackOptions;
   private session: Session | null = null;
+  /** The chosen speed. Sticks across items until changed. */
+  private speed: number;
   private boundSink: Sink | null = null;
   private readonly onPosition = (p: SinkPosition) => this.handlePosition(p);
   private readonly onState = (s: SinkStateEvent) => this.handleSinkState(s);
@@ -56,6 +59,7 @@ export class PlaybackController {
 
   constructor(opts: PlaybackOptions) {
     this.o = opts;
+    this.speed = opts.initialRate ?? 1;
   }
 
   /** Start playing an item from a segment. Replaces any current playback. */
@@ -93,9 +97,11 @@ export class PlaybackController {
         status: "loading",
         item_id: item.id,
         segment: session.playheadSegment,
+        rate: this.speed,
       },
     }));
     await sink.open(session.id, SAMPLE_RATE);
+    if (this.speed !== 1) await sink.rate(session.id, this.speed);
     session.feeding = this.feed(session, session.playheadSegment, session.gen);
   }
 
@@ -138,9 +144,26 @@ export class PlaybackController {
   }
 
   async rate(value: number): Promise<void> {
+    this.speed = value;
     const s = this.session;
     if (s && !s.done) await s.sink.rate(s.id, value);
     this.o.state.update((st) => ({ ...st, playback: { ...st.playback, rate: value } }));
+  }
+
+  /** Next speed step up or down from the current speed. Returns the new speed. */
+  async step(direction: 1 | -1, steps: number[]): Promise<number> {
+    const sorted = [...new Set(steps)].sort((a, b) => a - b);
+    // Outside the list (set with `vodca rate`), a step never moves the wrong way.
+    const next =
+      direction > 0
+        ? (sorted.find((v) => v > this.speed + 1e-9) ?? this.speed)
+        : (sorted.findLast((v) => v < this.speed - 1e-9) ?? this.speed);
+    await this.rate(next ?? this.speed);
+    return this.speed;
+  }
+
+  get currentRate(): number {
+    return this.speed;
   }
 
   /** Flush the sink and feed again from `frame` inside a synthesized segment, or from the start of an unsynthesized one. */
@@ -213,7 +236,7 @@ export class PlaybackController {
     } catch (e) {
       this.o.log.debug("sink close failed", { error: String(e) });
     }
-    this.o.state.update((st) => ({ ...st, playback: idlePlayback() }));
+    this.o.state.update((st) => ({ ...st, playback: { ...idlePlayback(), rate: this.speed } }));
   }
 
   current(): Session | null {
