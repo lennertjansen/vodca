@@ -8,7 +8,7 @@ import { silentLogger } from "../platform/log.ts";
 import { FileSink } from "../sink/file-sink.ts";
 import { SegmentCache } from "../synth/cache.ts";
 import { FakeProvider } from "../synth/fake.ts";
-import { ProviderError } from "../synth/provider.ts";
+import { ProviderError, type SynthChunk } from "../synth/provider.ts";
 import { NoSinkError, PlaybackController } from "./playback.ts";
 import { StateStore } from "./state.ts";
 import { Synthesizer } from "./synthesizer.ts";
@@ -305,6 +305,91 @@ test("pause and resume by the user go through the sink", async () => {
   assert.equal(t.state.get().playback.status, "playing");
 });
 
+test("seek ahead into unsynthesized text, back, then forward: positions map to the audio actually playing", async () => {
+  const t = setup();
+  const it = item(distinct(80));
+  await t.play(it);
+  await until(() => t.provider.requests.length >= 2);
+  await t.ctl.seek({ segment: 5 });
+  await playUntil(
+    t,
+    () => t.state.get().playback.segment === 5 && t.state.get().playback.frame > 0,
+    100,
+  );
+  await t.ctl.seek({ segment: 0 });
+  await playUntil(t, () => t.state.get().playback.segment === 1, 500);
+  const p = t.state.get().playback;
+  const seg1 = t.ctl.current()?.script.segments[1];
+  assert.ok(seg1);
+  assert.ok(
+    p.offset_cp >= seg1.src_start && p.offset_cp < seg1.src_end,
+    "offset belongs to segment 1",
+  );
+});
+
+test("a backward seek never requests a segment that is still in flight again", async () => {
+  const slow = new FakeProvider({ secondsPerChar: 0.01, chunkMs: 100 });
+  const t = setup({ provider: slow });
+  await t.play(item(distinct(80)));
+  await until(() => slow.requests.length >= 2);
+  await t.ctl.seek({ segment: 0 });
+  await settle();
+  const texts = slow.requests.map((r) => r.text.slice(0, 20));
+  assert.equal(new Set(texts).size, texts.length, `duplicate requests: ${texts.join(" | ")}`);
+});
+
+test("an offset seek into an unsynthesized segment lands at the requested offset", async () => {
+  const t = setup();
+  await t.play(item(distinct(80)));
+  await until(() => t.provider.requests.length >= 2);
+  const seg = t.ctl.current()?.script.segments[4];
+  assert.ok(seg);
+  const target = seg.src_start + 120;
+  await t.ctl.seek({ segment: 4, offsetCp: target });
+  await playUntil(t, () => t.state.get().playback.segment === 4 && t.positions.length > 0, 50);
+  const off = t.state.get().playback.offset_cp;
+  assert.ok(off >= target - 5 && off <= target + 40, `offset ${off}, target ${target}`);
+});
+
+test("seconds seeks are exact inside synthesized audio and approximate past it", async () => {
+  const t = setup();
+  await t.play(item(distinct(80)));
+  await playUntil(t, () => t.state.get().playback.frame >= 24000 * 3, 250);
+  const before = t.state.get().playback.frame;
+  const r = await t.ctl.seek({ bySeconds: -2 });
+  assert.equal(r.approximate, false);
+  assert.ok(
+    Math.abs(t.state.get().playback.frame - (before - 48000)) <= 2400,
+    "state reports the target right away",
+  );
+  const seen = t.positions.length;
+  await playUntil(t, () => t.positions.length > seen, 10);
+  assert.ok(
+    Math.abs(t.state.get().playback.frame - (before - 48000)) <= 2400 * 3,
+    "about 2 s back",
+  );
+  const far = await t.ctl.seek({ bySeconds: 600 });
+  assert.equal(far.approximate, true);
+});
+
+test("speed change refeeds from the sink's exact frame and sticks for the next item", async () => {
+  const t = setup();
+  await t.play(item(distinct(10)));
+  await playUntil(t, () => t.state.get().playback.frame >= 12000, 100);
+  const firsts = () => t.sink.calls.filter((c) => c.startsWith("first-enqueue")).length;
+  const n = firsts();
+  await t.ctl.rate(1.25);
+  await until(() => firsts() > n);
+  const last = t.sink.calls.filter((c) => c.startsWith("first-enqueue")).at(-1) ?? "";
+  const refedAt = Number(last.split(" ").at(-1));
+  assert.ok(refedAt >= 12000, `refed from ${refedAt}`);
+  assert.equal(t.state.get().playback.rate, 1.25);
+  await t.play(item("Next item.", "01NEXT"));
+  assert.ok(
+    t.sink.calls.some((c) => c.startsWith("rate ") && c.endsWith(" 1.25") && c.includes("01NEXT")),
+  );
+});
+
 test("budget: concurrent segments share one reservation pool, never both admitted", async () => {
   const t = setup({ budget: 640 });
   await t.play(item(distinct(60)));
@@ -335,7 +420,7 @@ test("provider attempts run one at a time", async () => {
           return r;
         },
         return: it.return?.bind(it),
-      } as AsyncIterator<import("../synth/provider.ts").SynthChunk>;
+      } as AsyncIterator<SynthChunk>;
     };
     return s;
   };

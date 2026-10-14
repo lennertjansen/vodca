@@ -1,6 +1,7 @@
 import type { Anchor, Item, Playback, Position } from "vodca-client";
 import type { Logger } from "../platform/log.ts";
 import type { Sink, SinkPosition, SinkStateEvent } from "../sink/sink.ts";
+import { renderedOf } from "../speech/chars.ts";
 import { buildScript, itemOffset, type Script } from "../speech/script.ts";
 import { sentenceStartAt } from "../speech/sentence.ts";
 import type { AudioBuffer } from "../synth/buffer.ts";
@@ -54,6 +55,13 @@ interface Session {
   playheadSegment: number;
   done: boolean;
   wakers: (() => void)[];
+}
+
+/** A start at an exact frame inside known audio, used by seek and speed changes. */
+interface ExactStart {
+  buf: AudioBuffer;
+  pieceStart: number;
+  frame: number;
 }
 
 interface AnchorState extends Anchor {
@@ -112,7 +120,7 @@ export class PlaybackController {
       this.bind(sink);
       const script = buildScript(item.text, { maxChars: this.o.maxItemChars() });
       if (script.segments.length === 0) {
-        this.setPlayback({ ...idlePlayback(this.rate()), status: "ended", item_id: item.id });
+        this.setPlayback({ ...idlePlayback(this.speed()), status: "ended", item_id: item.id });
         return;
       }
       const session: Session = {
@@ -136,6 +144,8 @@ export class PlaybackController {
           : { segment: 0, text_cp: 0, offset_cp: 0 };
       this.setAnchor({ itemId: item.id, ...start }, false);
       await sink.open(session.id, SAMPLE_RATE);
+      const rate = this.speed();
+      if (rate !== 1) await sink.rate(session.id, rate);
       this.startFeed(session, start.segment, start.text_cp, false);
     }
   }
@@ -183,12 +193,122 @@ export class PlaybackController {
     return Promise.resolve("none");
   }
 
+  /**
+   * Spec 06 seek. `segment` + `offsetCp` (item code point) is exact, synthesizing the target if needed.
+   * `bySeconds` is source time, rate independent: exact inside synthesized audio, otherwise it lands at
+   * the start of the next unsynthesized segment and reports `approximate`.
+   */
+  seek(target: {
+    segment?: number;
+    offsetCp?: number;
+    bySeconds?: number;
+  }): Promise<{ approximate: boolean }> {
+    return this.serial(async () => {
+      const s = this.session;
+      if (!s || s.done) throw new InvalidPositionError("nothing is playing");
+      const segs = s.script.segments;
+      if (target.bySeconds === undefined) {
+        const k = target.segment ?? this.o.state.get().playback.segment;
+        if (!Number.isInteger(k) || k < 0 || k >= segs.length)
+          throw new InvalidPositionError(`no segment ${k}`);
+        const seg = segs[k];
+        const item = Math.max(
+          seg?.src_start ?? 0,
+          Math.min(target.offsetCp ?? seg?.src_start ?? 0, (seg?.src_end ?? 1) - 1),
+        );
+        const textCp = target.offsetCp === undefined ? 0 : renderedOf(seg?.spans ?? [], item);
+        this.startFeed(
+          s,
+          k,
+          Math.min(textCp, Math.max(0, [...(seg?.text ?? "")].length - 1)),
+          true,
+        );
+        return { approximate: false };
+      }
+      const at = this.locateFrame(s, s.position);
+      if (!at) {
+        this.startFeed(s, s.playheadSegment, 0, true);
+        return { approximate: true };
+      }
+      let k = at.range.segment;
+      let buf = at.range.buf;
+      let pieceStart = at.range.pieceStart;
+      let frame = at.pieceFrame + Math.round(target.bySeconds * SAMPLE_RATE);
+      while (frame < 0) {
+        // Back into the previous segment's whole audio, if it exists.
+        const prev = k > 0 ? this.o.synth.peek(this.piece(s, k - 1)) : null;
+        if (!prev?.done || prev.error) {
+          this.startFeed(s, k, pieceStart, true);
+          return { approximate: k > 0 || frame < -1 };
+        }
+        k--;
+        frame += prev.frames;
+        buf = prev;
+        pieceStart = 0;
+      }
+      while (frame >= buf.frames) {
+        if (!buf.done) {
+          // Inside a segment still streaming: wait for it, the target will exist shortly.
+          await buf.waitFor(frame);
+          continue;
+        }
+        if (k + 1 >= segs.length) {
+          await this.closeSession();
+          this.setPlayback({ ...this.o.state.get().playback, status: "ended" });
+          return { approximate: false };
+        }
+        const next = this.o.synth.peek(this.piece(s, k + 1));
+        frame -= buf.frames;
+        k++;
+        if (!next?.done || next.error) {
+          this.startFeed(s, k, 0, true);
+          return { approximate: true };
+        }
+        buf = next;
+        pieceStart = 0;
+      }
+      this.startFeed(s, k, pieceStart + charForFrame(buf.alignment, frame), true, {
+        buf,
+        pieceStart,
+        frame,
+      });
+      return { approximate: false };
+    });
+  }
+
+  /** Speed change: the sink freezes at an exact frame and the daemon refeeds from it. Sticks across items. */
+  rate(value: number): Promise<void> {
+    return this.serial(async () => {
+      this.setPlayback({ ...this.o.state.get().playback, rate: value });
+      const s = this.session;
+      if (!s || s.done) return;
+      const frozen = await s.sink.rate(s.id, value);
+      const at = this.locateFrame(s, frozen ?? s.position);
+      if (!at) {
+        this.startFeed(s, s.playheadSegment, 0, true);
+        return;
+      }
+      const { range, pieceFrame } = at;
+      this.startFeed(
+        s,
+        range.segment,
+        range.pieceStart + charForFrame(range.buf.alignment, pieceFrame),
+        true,
+        {
+          buf: range.buf,
+          pieceStart: range.pieceStart,
+          frame: pieceFrame,
+        },
+      );
+    });
+  }
+
   /** Always ends idle. The anchor is kept so `play` can pick up where this stopped. */
   stop(): Promise<void> {
     return this.serial(async () => {
       await this.closeSession();
       this.persistNow();
-      this.setPlayback(idlePlayback(this.rate()));
+      this.setPlayback(idlePlayback(this.speed()));
     });
   }
 
@@ -223,7 +343,7 @@ export class PlaybackController {
     return run;
   }
 
-  private rate(): number {
+  private speed(): number {
     return this.o.state.get().playback.rate;
   }
 
@@ -256,7 +376,13 @@ export class PlaybackController {
   }
 
   /** New feed from (segment, segment code point). With `flush`, the sink drops what it holds first. */
-  private startFeed(s: Session, segment: number, textCp: number, flush: boolean): void {
+  private startFeed(
+    s: Session,
+    segment: number,
+    textCp: number,
+    flush: boolean,
+    exact?: ExactStart,
+  ): void {
     s.feedGen++;
     const gen = s.feedGen;
     this.wake(s);
@@ -271,14 +397,15 @@ export class PlaybackController {
       status: "loading",
       item_id: s.item.id,
       segment,
-      frame: 0,
+      // Exact starts know their frame; otherwise the first position report fills it in.
+      frame: exact?.frame ?? 0,
       offset_cp: offset,
       paused_reason: null,
       error: null,
     });
     void (async () => {
       if (flush) await s.sink.flush(s.id).catch(() => {});
-      await this.feed(s, gen, segment, textCp);
+      await this.feed(s, gen, segment, textCp, exact);
     })();
   }
 
@@ -331,7 +458,13 @@ export class PlaybackController {
     return { buf, pieceStart: from, startFrame: frame ?? 0 };
   }
 
-  private async feed(s: Session, gen: number, segment: number, textCp: number): Promise<void> {
+  private async feed(
+    s: Session,
+    gen: number,
+    segment: number,
+    textCp: number,
+    exact?: ExactStart,
+  ): Promise<void> {
     const prefetch = this.o.prefetch ?? 1;
     const chunk = this.o.chunkFrames ?? SAMPLE_RATE / 10;
     let k = segment;
@@ -341,7 +474,10 @@ export class PlaybackController {
         if (this.stale(s, gen)) return;
         if (k > segment) await this.waitForPlayhead(s, gen, k - prefetch);
         if (this.stale(s, gen)) return;
-        const { buf, pieceStart, startFrame } = await this.locate(s, k, c);
+        const { buf, pieceStart, startFrame } =
+          k === segment && exact
+            ? { ...exact, startFrame: exact.frame }
+            : await this.locate(s, k, c);
         if (this.stale(s, gen)) return;
         void this.prefetchAfter(s, gen, k, prefetch);
         if (buf.error && buf.frames <= startFrame)
@@ -505,7 +641,7 @@ export class PlaybackController {
       this.handlePosition({
         streamId: e.streamId,
         frame: e.frame,
-        rate: this.rate(),
+        rate: this.speed(),
         at: Date.now(),
       });
     }
@@ -566,6 +702,13 @@ export class PlaybackController {
     this.lastPersist = Date.now();
     const { itemId, ...a } = this.anchor;
     this.o.persistAnchor?.(itemId, a);
+  }
+}
+
+export class InvalidPositionError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "InvalidPositionError";
   }
 }
 

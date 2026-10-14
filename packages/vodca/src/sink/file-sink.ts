@@ -68,9 +68,13 @@ export class FileSink extends EventEmitter implements Sink {
     this.must(streamId).paused = false;
     this.emit("state", { streamId, state: "playing" });
   }
-  async rate(streamId: string, value: number): Promise<void> {
+  async rate(streamId: string, value: number): Promise<number | null> {
     this.calls.push(`rate ${streamId} ${value}`);
-    this.must(streamId).rate = value;
+    const s = this.must(streamId);
+    s.rate = value;
+    s.chunks = [];
+    s.retime = true;
+    return s.position;
   }
   async close(streamId: string): Promise<void> {
     this.calls.push(`close ${streamId}`);

@@ -26,7 +26,8 @@ export interface Sink {
   flush(streamId: string): Promise<void>;
   pause(streamId: string): Promise<void>;
   resume(streamId: string): Promise<void>;
-  rate(streamId: string, value: number): Promise<void>;
+  /** Changes speed and drops queued audio; resolves to the exact stream frame it froze at, if known. */
+  rate(streamId: string, value: number): Promise<number | null>;
   close(streamId: string): Promise<void>;
   // biome-ignore lint/suspicious/noExplicitAny: EventEmitter listener signature
   on(event: string, listener: (...args: any[]) => void): this;

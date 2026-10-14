@@ -85,7 +85,11 @@ final class HelperClient {
         case .flush: sink.flush()
         case .pause: sink.pause()
         case .resume: sink.resume()
-        case .rate(_, let value): sink.setRate(Float(value))
+        case .rate(_, let value):
+            // The daemon refeeds from exactly this frame (spec 06).
+            let frame = sink.setRate(value)
+            conn.respond(id: id, result: ["ok": true, "frame": frame])
+            return
         case .close:
             sink.close()
             sinks[sid] = nil

@@ -90,3 +90,25 @@ test("sink disconnect while playing pauses with reason device", async () => {
   });
   assert.equal((await status()).sink.connected, false);
 });
+
+test("seek and rate through the CLI", async () => {
+  sink = await connectTestSink(h.socket);
+  await waitFor(async () => (await status()).sink.connected);
+  const r = await h.runAsync([
+    "say",
+    "A reply with enough words to seek around in. One more sentence for good measure.",
+  ]);
+  assert.equal(r.code, 0, r.stderr);
+  await waitFor(async () => [...sink.streams.values()].at(-1)?.ended);
+  const id = [...sink.streams.keys()].at(-1);
+  assert.ok(id);
+  sink.advance(id, 12_000);
+  await waitFor(async () => (await status()).playback.frame === 12_000);
+  const seek = await h.runAsync(["seek", "-0.25"]);
+  assert.equal(seek.code, 0, seek.stderr);
+  assert.ok(sink.calls.includes("sink.flush"));
+  const rate = await h.runAsync(["rate", "1.5"]);
+  assert.match(rate.stdout, /rate 1\.5/);
+  assert.equal((await h.runAsync(["rate", "9"])).code, 1);
+  await h.runAsync(["stop"]);
+});

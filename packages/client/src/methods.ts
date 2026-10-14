@@ -48,6 +48,17 @@ export const methods = {
   toggle: { params: Empty, result: StateSchema },
   stop: { params: Empty, result: StateSchema },
   shutdown: { params: Empty, result: Ok },
+  seek: {
+    params: z.union([
+      z.object({
+        segment: z.number().int().nonnegative(),
+        offset_cp: z.number().int().nonnegative().optional(),
+      }),
+      z.object({ by_seconds: z.number().finite() }),
+    ]),
+    result: StateSchema.extend({ approximate: z.boolean() }),
+  },
+  rate: { params: z.object({ value: z.number().min(0.75).max(2) }), result: StateSchema },
   "sink.register": {
     params: z.object({
       formats: z.array(z.string()).refine((f) => f.includes("pcm_s16le"), "pcm_s16le required"),
