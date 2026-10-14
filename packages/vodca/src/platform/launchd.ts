@@ -1,7 +1,16 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  closeSync,
+  existsSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { homedir, userInfo } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 export interface AgentSpec {
   label: string;
@@ -62,6 +71,7 @@ function launchctl(args: string[]): { status: number; out: string } {
 export function installAgent(spec: AgentSpec, home = homedir()): LaunchdResult {
   const path = plistPath(spec.label, home);
   mkdirSync(join(home, "Library", "LaunchAgents"), { recursive: true });
+  prepareLog(spec.logPath);
   const rendered = renderPlist(spec);
   if (launchctl(["print", `${domain()}/${spec.label}`]).status === 0) {
     launchctl(["bootout", `${domain()}/${spec.label}`]);
@@ -101,18 +111,46 @@ export function uninstallAgent(label: string, home = homedir()): LaunchdResult {
   };
 }
 
-export function startAgent(label: string): LaunchdResult {
-  const r = launchctl(["kickstart", "-k", `${domain()}/${label}`]);
-  return r.status === 0
-    ? { ok: true, message: `started ${label}` }
-    : { ok: false, message: `launchctl kickstart failed: ${r.out || "not installed?"}` };
+export function isLoaded(label: string): boolean {
+  return launchctl(["print", `${domain()}/${label}`]).status === 0;
 }
 
-export function stopAgent(label: string): LaunchdResult {
-  const r = launchctl(["kill", "SIGTERM", `${domain()}/${label}`]);
+/** Loads an installed but stopped agent, or restarts a loaded one. */
+export function startAgent(label: string, home = homedir()): LaunchdResult {
+  if (isLoaded(label)) {
+    const r = launchctl(["kickstart", "-k", `${domain()}/${label}`]);
+    return r.status === 0
+      ? { ok: true, message: `restarted ${label}` }
+      : { ok: false, message: `launchctl kickstart failed: ${r.out}` };
+  }
+  const path = plistPath(label, home);
+  if (!existsSync(path)) return { ok: false, message: `${label} is not installed` };
+  const r = launchctl(["bootstrap", domain(), path]);
   return r.status === 0
+    ? { ok: true, message: `started ${label}` }
+    : { ok: false, message: `launchctl bootstrap failed: ${r.out}` };
+}
+
+/**
+ * Unloads the job so KeepAlive cannot bring it back. The plist stays installed: `start` or the next
+ * login loads it again. Crash restarts are unaffected while the job is loaded.
+ */
+export function stopAgent(label: string): LaunchdResult {
+  if (!isLoaded(label)) return { ok: true, message: `${label} is not running` };
+  const r = launchctl(["bootout", `${domain()}/${label}`]);
+  waitUnloaded(label);
+  return r.status === 0 || !isLoaded(label)
     ? { ok: true, message: `stopped ${label}` }
-    : { ok: false, message: `launchctl kill failed: ${r.out || "not running?"}` };
+    : { ok: false, message: `launchctl bootout failed: ${r.out}` };
+}
+
+/** Spec 01: log directory 0700, log file 0600, before launchd creates them with looser modes. */
+export function prepareLog(logPath: string): void {
+  const dir = dirname(logPath);
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  chmodSync(dir, 0o700);
+  if (!existsSync(logPath)) closeSync(openSync(logPath, "a", 0o600));
+  chmodSync(logPath, 0o600);
 }
 
 export function agentStatus(
