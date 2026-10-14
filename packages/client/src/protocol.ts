@@ -12,7 +12,7 @@ export type Host = z.infer<typeof HostSchema>;
 export const EnvelopeSchema = z.object({
   v: z.literal(1),
   agent: z.string().min(1),
-  received_at: z.string(),
+  received_at: z.iso.datetime(),
   cwd: z.string(),
   host: HostSchema,
   argv: z.array(z.string()),
