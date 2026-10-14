@@ -44,6 +44,28 @@ export const ItemSchema = z.object({
 });
 export type Item = z.infer<typeof ItemSchema>;
 
+/** Spec 04: rendered text mapped back to item code points. */
+export const SpanSchema = z.object({
+  text_start: z.number().int().nonnegative(),
+  src_start: z.number().int().nonnegative(),
+  length: z.number().int().positive(),
+});
+export const SegmentSchema = z.object({
+  index: z.number().int().nonnegative(),
+  text: z.string(),
+  src_start: z.number().int().nonnegative(),
+  src_end: z.number().int().nonnegative(),
+  spans: z.array(SpanSchema),
+});
+export const ScriptSchema = z.object({
+  segments: z.array(SegmentSchema),
+  total_chars: z.number().int().nonnegative(),
+});
+export type Script = z.infer<typeof ScriptSchema>;
+
+export const ItemWithScriptSchema = ItemSchema.extend({ script: ScriptSchema });
+export type ItemWithScript = z.infer<typeof ItemWithScriptSchema>;
+
 export const ItemSummarySchema = ItemSchema.omit({ text: true, text_hash: true }).extend({
   chars: z.number().int(),
   preview: z.string(),
@@ -160,6 +182,8 @@ export const MessageSchema = z.union([RequestSchema, NotificationSchema, Respons
 export type Message = z.infer<typeof MessageSchema>;
 
 export const schemas = {
+  Script: ScriptSchema,
+  ItemWithScript: ItemWithScriptSchema,
   Envelope: EnvelopeSchema,
   Item: ItemSchema,
   ItemSummary: ItemSummarySchema,

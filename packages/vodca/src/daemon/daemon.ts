@@ -7,6 +7,7 @@ import type { Logger } from "../platform/log.ts";
 import type { Paths } from "../platform/paths.ts";
 import { RemoteSink } from "../sink/remote-sink.ts";
 import type { Sink } from "../sink/sink.ts";
+import { buildScript } from "../speech/script.ts";
 import { SegmentCache } from "../synth/cache.ts";
 import { ElevenLabsProvider } from "../synth/elevenlabs.ts";
 import type { TtsProvider } from "../synth/provider.ts";
@@ -154,7 +155,13 @@ export class Daemon {
     });
     s.on("spool.poll", () => ({ ingested: this.spool.drain() }));
     s.on("inbox.list", (p) => this.inbox.list(num(p, "limit") ?? 20) satisfies ItemSummary[]);
-    s.on("inbox.get", (p) => this.mustItem(str(p, "id")));
+    s.on("inbox.get", (p) => {
+      const item = this.mustItem(str(p, "id"));
+      return {
+        ...item,
+        script: buildScript(item.text, { maxChars: this.config.limits.max_item_chars }),
+      };
+    });
     s.on("play", async (p) => {
       const ref = str(p, "item") ?? "latest";
       const item = ref === "latest" ? this.inbox.latest() : this.inbox.get(ref);
