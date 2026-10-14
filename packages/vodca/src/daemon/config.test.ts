@@ -31,3 +31,15 @@ test("partial file overrides, unknown keys warn, invalid values fall back", () =
     rmSync(dir, { recursive: true });
   }
 });
+
+test("enabling capture flags that are not implemented yet warns", () => {
+  const dir = mkdtempSync(join(tmpdir(), "vodca-cfg-"));
+  try {
+    const p = join(dir, "config.toml");
+    writeFileSync(p, "[capture]\nauto_play = true\nchime = true\n");
+    const r = loadConfig(p);
+    assert.equal(r.warnings.filter((w) => /not implemented/.test(w)).length, 2);
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
+});

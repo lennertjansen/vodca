@@ -1,7 +1,7 @@
 // Regenerates protocol.schema.json from the zod schemas. Run: pnpm --filter vodca-client schema
 import { readFileSync, writeFileSync } from "node:fs";
 import { z } from "zod";
-import { methods, sinkMethods, sinkNotifications } from "../src/methods.ts";
+import { methods, sinkMethods, sinkNotifications, sinkResults } from "../src/methods.ts";
 import { schemas } from "../src/protocol.ts";
 
 const defs: Record<string, unknown> = {};
@@ -20,6 +20,9 @@ for (const [name, m] of Object.entries(methods)) {
 }
 for (const [name, p] of Object.entries({ ...sinkMethods, ...sinkNotifications })) {
   defs[`${name}.params`] = z.toJSONSchema(p, { target: "draft-2020-12" });
+}
+for (const [name, r] of Object.entries(sinkResults)) {
+  defs[`${name}.result`] = z.toJSONSchema(r, { target: "draft-2020-12" });
 }
 const out = {
   $schema: "https://json-schema.org/draft/2020-12/schema",
