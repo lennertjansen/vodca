@@ -33,6 +33,16 @@ export const ItemSourceSchema = z.object({
 });
 export type ItemSource = z.infer<typeof ItemSourceSchema>;
 
+/** Spec 06 recovery anchor: where playback of this item last was. */
+export const AnchorSchema = z.object({
+  segment: z.number().int().nonnegative(),
+  /** Code point in the segment's rendered text. */
+  text_cp: z.number().int().nonnegative(),
+  /** Item code point. */
+  offset_cp: z.number().int().nonnegative(),
+});
+export type Anchor = z.infer<typeof AnchorSchema>;
+
 export const ItemSchema = z.object({
   id: z.string(),
   kind: ItemKindSchema,
@@ -41,6 +51,7 @@ export const ItemSchema = z.object({
   text: z.string(),
   text_hash: z.string(),
   source: ItemSourceSchema,
+  last_position: AnchorSchema.nullable().optional(),
 });
 export type Item = z.infer<typeof ItemSchema>;
 
@@ -66,7 +77,11 @@ export type Script = z.infer<typeof ScriptSchema>;
 export const ItemWithScriptSchema = ItemSchema.extend({ script: ScriptSchema });
 export type ItemWithScript = z.infer<typeof ItemWithScriptSchema>;
 
-export const ItemSummarySchema = ItemSchema.omit({ text: true, text_hash: true }).extend({
+export const ItemSummarySchema = ItemSchema.omit({
+  text: true,
+  text_hash: true,
+  last_position: true,
+}).extend({
   chars: z.number().int(),
   preview: z.string(),
 });
@@ -80,7 +95,7 @@ export const PlaybackStatusSchema = z.enum([
   "ended",
   "error",
 ]);
-export const PausedReasonSchema = z.enum(["user", "device", "underrun"]);
+export const PausedReasonSchema = z.enum(["user", "device", "sleep", "underrun"]);
 
 export const PlaybackErrorSchema = z.object({ code: z.string(), message: z.string() });
 
@@ -101,7 +116,12 @@ export const StateSchema = z.object({
   playback: PlaybackSchema,
   sink: z.object({ connected: z.boolean(), client: z.string().nullable() }),
   latest_item_id: z.string().nullable(),
-  usage: z.object({ chars_today: z.number().int(), chars_month: z.number().int() }),
+  usage: z.object({
+    chars_today: z.number().int(),
+    chars_month: z.number().int(),
+    credits_today: z.number(),
+    credits_month: z.number(),
+  }),
 });
 export type State = z.infer<typeof StateSchema>;
 
@@ -109,6 +129,7 @@ export const PositionSchema = z.object({
   item_id: z.string(),
   segment: z.number().int(),
   frame: z.number().int(),
+  offset_cp: z.number().int(),
   rate: z.number(),
   at: z.number(),
 });

@@ -1,7 +1,17 @@
 import { createServer, type Server } from "node:http";
 import { SAMPLE_RATE } from "./provider.ts";
 
-export type Fault = "none" | "401" | "402" | "429" | "500" | "stall" | "truncate" | "garbage";
+export type Fault =
+  | "none"
+  | "401"
+  | "402"
+  | "429"
+  | "quota"
+  | "500"
+  | "stall"
+  | "truncate"
+  | "garbage"
+  | "bigchunk";
 
 export interface StubOptions {
   secondsPerChar?: number;
@@ -59,6 +69,14 @@ export async function startStub(opts: StubOptions = {}): Promise<Stub> {
           .end(JSON.stringify({ detail: { status: `fault_${f}` } }));
         return;
       }
+      if (f === "quota") {
+        res.writeHead(429, { "content-type": "application/json" }).end(
+          JSON.stringify({
+            detail: { status: "quota_exceeded", message: "This request exceeds your quota" },
+          }),
+        );
+        return;
+      }
       const chars = [...j.text];
       res.writeHead(200, {
         "content-type": "application/x-ndjson",
@@ -70,7 +88,8 @@ export async function startStub(opts: StubOptions = {}): Promise<Stub> {
         return;
       }
       const totalFrames = Math.max(1, Math.round(chars.length * secondsPerChar * SAMPLE_RATE));
-      const chunkFrames = SAMPLE_RATE / 10;
+      // bigchunk: one huge NDJSON line, about 450,000 frames, to prove the daemon rechunks.
+      const chunkFrames = f === "bigchunk" ? 450_000 : SAMPLE_RATE / 10;
       let frame = 0;
       let charIdx = 0;
       let lines = 0;

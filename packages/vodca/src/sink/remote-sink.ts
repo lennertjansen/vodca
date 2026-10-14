@@ -28,7 +28,12 @@ export class RemoteSink extends EventEmitter implements Sink {
       return true;
     }
     if (method === "sink.state") {
-      this.emit("state", { streamId: p["stream_id"], state: p["state"], reason: p["reason"] });
+      this.emit("state", {
+        streamId: p["stream_id"],
+        state: p["state"],
+        reason: p["reason"],
+        ...(typeof p["frame"] === "number" ? { frame: p["frame"] } : {}),
+      });
       return true;
     }
     return false;

@@ -1,5 +1,5 @@
 export type SinkState = "buffering" | "playing" | "paused" | "ended";
-export type PausedReason = "user" | "device" | "underrun";
+export type PausedReason = "user" | "device" | "sleep" | "underrun";
 
 export interface SinkPosition {
   streamId: string;
@@ -12,6 +12,8 @@ export interface SinkStateEvent {
   streamId: string;
   state: SinkState;
   reason?: PausedReason;
+  /** Stream frame the state applies at, when the sink knows it (pauses). */
+  frame?: number;
 }
 
 /** Spec 06: a dumb audio sink. Frames are source frames at the stream's sample rate.

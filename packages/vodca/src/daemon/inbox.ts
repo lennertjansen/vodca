@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { ulid } from "ulid";
-import { type Item, ItemSchema, type ItemSummary } from "vodca-client";
+import { type Anchor, type Item, ItemSchema, type ItemSummary } from "vodca-client";
 import { ensureDir, writeAtomic } from "../platform/fs.ts";
 import type { Logger } from "../platform/log.ts";
 
@@ -55,16 +55,19 @@ export class Inbox {
     partial: Omit<Item, "id" | "received_at">,
     receivedAt = new Date(),
     id?: string,
+    opts: { force?: boolean } = {},
   ): Item | null {
     if (id && this.items.some((i) => i.id === id)) return null;
     const since = receivedAt.getTime() - this.dedupeWindowMs;
-    const dup = this.items.find(
-      (i) =>
-        i.agent === partial.agent &&
-        i.text_hash === partial.text_hash &&
-        i.source.session_id === partial.source.session_id &&
-        Date.parse(i.received_at) >= since,
-    );
+    const dup =
+      !opts.force &&
+      this.items.find(
+        (i) =>
+          i.agent === partial.agent &&
+          i.text_hash === partial.text_hash &&
+          i.source.session_id === partial.source.session_id &&
+          Date.parse(i.received_at) >= since,
+      );
     if (dup) return null;
     const item: Item = {
       id: id ?? ulid(receivedAt.getTime()),
@@ -78,6 +81,20 @@ export class Inbox {
     else this.items.splice(at, 0, item);
     this.prune();
     return item;
+  }
+
+  /** Spec 06: persist the recovery anchor with the item. */
+  setLastPosition(id: string, anchor: Anchor | null): void {
+    const at = this.items.findIndex((i) => i.id === id);
+    const item = this.items[at];
+    if (!item) return;
+    const next: Item = { ...item, last_position: anchor };
+    this.items[at] = next;
+    try {
+      writeAtomic(join(this.dir, `${id}.json`), JSON.stringify(next));
+    } catch (e) {
+      this.log?.warn("inbox: could not persist position", { id, error: String(e) });
+    }
   }
 
   get(id: string): Item | undefined {

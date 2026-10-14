@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { ErrorCode, type Item, type ItemSummary } from "vodca-client";
+import { type Anchor, ErrorCode, type Item, type ItemSummary } from "vodca-client";
 import { ensureDir } from "../platform/fs.ts";
 import { elevenLabsKey } from "../platform/keychain.ts";
 import { acquireLock } from "../platform/lock.ts";
@@ -18,6 +18,7 @@ import { NoSinkError, PlaybackController } from "./playback.ts";
 import { type Connection, RpcFault, RpcServer } from "./server.ts";
 import { Spool } from "./spool.ts";
 import { StateStore } from "./state.ts";
+import { Synthesizer } from "./synthesizer.ts";
 import { usageTotals } from "./usage.ts";
 
 export interface DaemonOptions {
@@ -30,6 +31,8 @@ export interface DaemonOptions {
   /** Spec 01: hourly. Tests shorten it. */
   maintenanceIntervalMs?: number;
   inboxMaxAgeDays?: number;
+  /** Test seam: shorter backoff than spec 05's 0.5/1/2/4 s. */
+  retryDelaysMs?: number[];
 }
 
 export class DaemonAlreadyRunning extends Error {
@@ -48,6 +51,7 @@ export class Daemon {
   readonly spool: Spool;
   readonly server: RpcServer;
   readonly playback: PlaybackController;
+  readonly synth: Synthesizer;
   config: Config;
   private readonly log: Logger;
   private readonly paths: Paths;
@@ -103,21 +107,33 @@ export class Daemon {
       log: opts.log,
       getState: () => this.state.get(),
     });
-    this.playback = new PlaybackController({
-      state: this.state,
-      log: opts.log,
+    this.synth = new Synthesizer({
       cache: new SegmentCache(opts.paths.cache),
+      log: opts.log,
       usagePath: opts.paths.usage,
       onUsage: () => this.state.update((s) => ({ ...s, usage: usageTotals(opts.paths.usage) })),
       provider: () => this.getProvider(),
-      sink: () => this.sink,
       voice: () => this.config.tts.voice,
       model: () => this.config.tts.model,
+      dailyBudget: () => this.config.limits.daily_char_budget,
+      usage: () => this.state.get().usage,
+      ...(opts.retryDelaysMs ? { retryDelaysMs: opts.retryDelaysMs } : {}),
+    });
+    this.playback = new PlaybackController({
+      state: this.state,
+      log: opts.log,
+      synth: this.synth,
+      sink: () => this.sink,
+      getItem: (id) => this.inbox.get(id),
+      maxItemChars: () => this.config.limits.max_item_chars,
+      onPosition: (p) => this.server.broadcast("position", p),
+      persistAnchor: (id, a) => this.inbox.setLastPosition(id, a),
     });
     this.stopped = new Promise((r) => {
       this.resolveStopped = r;
     });
     const latest = this.inbox.latest();
+    if (latest?.last_position) this.playback.restoreAnchor(latest.id, latest.last_position);
     this.state.update((s) => ({
       ...s,
       latest_item_id: latest?.id ?? null,
@@ -170,7 +186,9 @@ export class Daemon {
           ErrorCode.noItem,
           ref === "latest" ? "inbox is empty" : `no item ${ref}`,
         );
-      await this.startPlayback(item, num(p, "segment") ?? 0);
+      // Spec 06: no explicit position resumes from the anchor when it belongs to this item.
+      const from = this.playback.anchorFor(item.id) ?? undefined;
+      await this.startPlayback(item, from);
       return { item_id: item.id };
     });
     s.on("speak", async (p) => {
@@ -181,24 +199,29 @@ export class Daemon {
         app_bundle_id?: string;
       } | null;
       const kind = source?.kind === "selection" ? "selection" : "manual";
-      const item = this.inbox.add({
-        kind,
-        agent: kind,
-        text: text.trim(),
-        text_hash: createHash("sha256").update(text.trim()).digest("hex"),
-        source: {
-          session_id: null,
-          prompt_id: null,
-          cwd: null,
-          host: null,
-          app_bundle_id: source?.app_bundle_id ?? null,
+      // An explicit request always speaks its own text: never deduped, never another item.
+      const item = this.inbox.add(
+        {
+          kind,
+          agent: kind,
+          text: text.trim(),
+          text_hash: createHash("sha256").update(text.trim()).digest("hex"),
+          source: {
+            session_id: null,
+            prompt_id: null,
+            cwd: null,
+            host: null,
+            app_bundle_id: source?.app_bundle_id ?? null,
+          },
         },
-      });
-      const target = item ?? this.inbox.latest();
-      if (!target) throw new RpcFault(ErrorCode.internal, "could not store item");
-      this.state.update((s) => ({ ...s, latest_item_id: target.id }));
-      await this.startPlayback(target, 0);
-      return { item_id: target.id };
+        new Date(),
+        undefined,
+        { force: true },
+      );
+      if (!item) throw new RpcFault(ErrorCode.internal, "could not store item");
+      this.state.update((s) => ({ ...s, latest_item_id: item.id }));
+      await this.startPlayback(item);
+      return { item_id: item.id };
     });
     s.on("pause", async () => {
       await this.playback.pause();
@@ -209,7 +232,12 @@ export class Daemon {
       return this.state.get();
     });
     s.on("toggle", async () => {
-      await this.playback.toggle();
+      const r = await this.playback.toggle();
+      if (r === "none") {
+        const latest = this.inbox.latest();
+        if (!latest) throw new RpcFault(ErrorCode.noItem, "inbox is empty");
+        await this.startPlayback(latest, this.playback.anchorFor(latest.id) ?? undefined);
+      }
       return this.state.get();
     });
     s.on("stop", async () => {
@@ -229,9 +257,9 @@ export class Daemon {
     });
   }
 
-  private async startPlayback(item: Item, segment: number): Promise<void> {
+  private async startPlayback(item: Item, from?: Anchor): Promise<void> {
     try {
-      await this.playback.play(item, segment);
+      await this.playback.play(item, from);
     } catch (e) {
       if (e instanceof NoSinkError)
         throw new RpcFault(ErrorCode.noSink, "no audio sink connected, is vodca-helper running?");
@@ -303,6 +331,7 @@ export class Daemon {
     if (this.stopping) return this.stopping;
     this.stopping = (async () => {
       this.log.info("daemon stopping");
+      this.synth.shutdown();
       await this.playback.stop().catch(() => {});
       this.spool.stop();
       if (this.maintenance) clearInterval(this.maintenance);

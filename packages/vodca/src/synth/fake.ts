@@ -36,7 +36,11 @@ export class FakeProvider implements TtsProvider {
     const totalFrames = Math.max(1, Math.round(chars.length * secondsPerChar * SAMPLE_RATE));
     const meta = failure
       ? Promise.reject(failure)
-      : Promise.resolve<SynthMeta>({ requestId: `fake-${index}`, cost: chars.length, ttfbMs: 1 });
+      : Promise.resolve<SynthMeta>({
+          requestId: `fake-${index}`,
+          credits: chars.length,
+          ttfbMs: 1,
+        });
     meta.catch(() => {});
 
     async function* run(): AsyncGenerator<SynthChunk> {

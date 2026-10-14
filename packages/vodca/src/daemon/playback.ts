@@ -1,32 +1,43 @@
-import { appendFileSync } from "node:fs";
-import type { Item, Playback } from "vodca-client";
+import type { Anchor, Item, Playback, Position } from "vodca-client";
 import type { Logger } from "../platform/log.ts";
 import type { Sink, SinkPosition, SinkStateEvent } from "../sink/sink.ts";
-import type { Script } from "../speech/script.ts";
-import { buildScript } from "../speech/script.ts";
-import type { SegmentCache } from "../synth/cache.ts";
-import { type Alignment, ProviderError, SAMPLE_RATE, type TtsProvider } from "../synth/provider.ts";
+import { buildScript, itemOffset, type Script } from "../speech/script.ts";
+import { sentenceStartAt } from "../speech/sentence.ts";
+import type { AudioBuffer } from "../synth/buffer.ts";
+import type { Alignment } from "../synth/provider.ts";
+import { ProviderError, SAMPLE_RATE } from "../synth/provider.ts";
 import type { StateStore } from "./state.ts";
+import type { PieceRequest, Synthesizer } from "./synthesizer.ts";
 
 export interface PlaybackOptions {
   state: StateStore;
   log: Logger;
-  cache: SegmentCache;
-  usagePath: string;
-  onUsage?: () => void;
-  provider: () => TtsProvider;
+  synth: Synthesizer;
   sink: () => Sink | null;
-  voice: () => string;
-  model: () => string;
-  /** How far ahead of the playhead synthesis may run, in segments. Spec 05: 1. */
-  prefetch?: number;
+  getItem: (id: string) => Item | undefined;
+  maxItemChars: () => number;
+  onPosition?: (p: Position) => void;
+  persistAnchor?: (itemId: string, anchor: Anchor | null) => void;
+  /** Spec 06: 100 ms chunks. */
   chunkFrames?: number;
+  /** Spec 06: at most 3 s queued ahead of the last reported position. */
+  aheadFrames?: number;
+  /** Spec 05: synthesis at most one segment ahead of the one playing. */
+  prefetch?: number;
+  /** Spec 06: anchor persisted at most this often while playing. */
+  anchorPersistMs?: number;
 }
 
-interface SegmentAudio {
-  startFrame: number;
+/** A run of stream frames that came from one piece of synthesized audio, in actual enqueue order. */
+interface Range {
+  streamStart: number;
   frames: number;
-  alignment: Alignment | null;
+  segment: number;
+  /** Segment code point where the piece's text starts (0 for a whole segment). */
+  pieceStart: number;
+  /** Frame inside the piece where this range starts. */
+  pieceFrame: number;
+  buf: AudioBuffer;
 }
 
 interface Session {
@@ -34,18 +45,50 @@ interface Session {
   item: Item;
   script: Script;
   sink: Sink;
-  abort: AbortController;
-  segments: (SegmentAudio | null)[];
-  nextFrame: number;
+  /** Bumped by every new feed; a feed loop exits when its generation is stale. */
+  feedGen: number;
+  feedStart: number;
+  cursor: number;
+  ranges: Range[];
+  position: number;
   playheadSegment: number;
   done: boolean;
+  wakers: (() => void)[];
 }
 
-/** Spec 06: owns the state machine, feeds the sink, drives lazy synthesis. */
+interface AnchorState extends Anchor {
+  itemId: string;
+}
+
+class FeedError extends Error {
+  readonly failure: ProviderError;
+  readonly anchor: Anchor;
+  constructor(cause: ProviderError, anchor: Anchor) {
+    super(cause.message);
+    this.failure = cause;
+    this.anchor = anchor;
+  }
+}
+
+const ERROR_CODES: Record<ProviderError["kind"], string> = {
+  auth: "provider_auth",
+  quota: "provider_quota",
+  limit: "provider_limit",
+  error: "provider_error",
+  budget: "budget_exceeded",
+};
+
+/**
+ * Spec 06. Owns the state machine, the active feed and the recovery anchor. Every mutation runs
+ * through one queue, so a superseded play always closes its stream before the next one starts.
+ */
 export class PlaybackController {
   private readonly o: PlaybackOptions;
   private session: Session | null = null;
+  private anchor: AnchorState | null = null;
   private boundSink: Sink | null = null;
+  private chain: Promise<unknown> = Promise.resolve();
+  private lastPersist = 0;
   private readonly onPosition = (p: SinkPosition) => this.handlePosition(p);
   private readonly onState = (s: SinkStateEvent) => this.handleSinkState(s);
   private readonly onGone = () => this.handleSinkGone();
@@ -54,80 +97,149 @@ export class PlaybackController {
     this.o = opts;
   }
 
-  /** Start playing an item from a segment. Replaces any current playback. */
-  async play(item: Item, startSegment = 0): Promise<void> {
-    const sink = this.o.sink();
-    if (!sink) throw new NoSinkError();
-    await this.stop();
-    this.bind(sink);
-    const script = buildScript(item.text);
-    if (script.segments.length === 0) {
-      this.o.state.update((s) => ({
-        ...s,
-        playback: { ...idlePlayback(), status: "ended", item_id: item.id },
-      }));
-      return;
+  // MARK: public API, all serialized
+
+  /** Play an item from the start, or from an anchor inside it. Replaces any current playback. */
+  play(item: Item, from?: Anchor): Promise<void> {
+    return this.serial(() => this.doPlay(item, from));
+  }
+
+  private async doPlay(item: Item, from?: Anchor): Promise<void> {
+    {
+      const sink = this.o.sink();
+      if (!sink) throw new NoSinkError();
+      await this.closeSession();
+      this.bind(sink);
+      const script = buildScript(item.text, { maxChars: this.o.maxItemChars() });
+      if (script.segments.length === 0) {
+        this.setPlayback({ ...idlePlayback(this.rate()), status: "ended", item_id: item.id });
+        return;
+      }
+      const session: Session = {
+        id: `${item.id}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
+        item,
+        script,
+        sink,
+        feedGen: 0,
+        feedStart: 0,
+        cursor: 0,
+        ranges: [],
+        position: 0,
+        playheadSegment: 0,
+        done: false,
+        wakers: [],
+      };
+      this.session = session;
+      const start =
+        from && from.segment < script.segments.length
+          ? from
+          : { segment: 0, text_cp: 0, offset_cp: 0 };
+      this.setAnchor({ itemId: item.id, ...start }, false);
+      await sink.open(session.id, SAMPLE_RATE);
+      this.startFeed(session, start.segment, start.text_cp, false);
     }
-    const session: Session = {
-      id: `${item.id}-${Date.now().toString(36)}`,
-      item,
-      script,
-      sink,
-      abort: new AbortController(),
-      segments: script.segments.map(() => null),
-      nextFrame: 0,
-      playheadSegment: Math.min(startSegment, script.segments.length - 1),
-      done: false,
-    };
-    this.session = session;
-    this.o.state.update((s) => ({
-      ...s,
-      playback: {
-        ...idlePlayback(),
-        status: "loading",
-        item_id: item.id,
-        segment: session.playheadSegment,
-      },
-    }));
-    await sink.open(session.id, SAMPLE_RATE);
-    void this.feed(session, session.playheadSegment);
   }
 
-  async pause(): Promise<void> {
-    const s = this.session;
-    if (!s || s.done) return;
-    await s.sink.pause(s.id);
+  pause(): Promise<void> {
+    return this.serial(async () => {
+      const s = this.session;
+      const st = this.o.state.get().playback.status;
+      if (!s || s.done || (st !== "playing" && st !== "loading")) return;
+      await s.sink.pause(s.id);
+      this.persistNow();
+    });
   }
 
-  async resume(): Promise<void> {
-    const s = this.session;
-    if (!s || s.done) return;
-    await s.sink.resume(s.id);
+  /** Never automatic. Replays from the anchor whenever the sink no longer holds the audio. */
+  resume(): Promise<void> {
+    return this.serial(async () => {
+      const pb = this.o.state.get().playback;
+      const s = this.session;
+      if (s && !s.done) {
+        if (pb.status === "paused" && pb.paused_reason === "user") {
+          await s.sink.resume(s.id);
+          return;
+        }
+        if (pb.status === "paused" || pb.status === "error") {
+          const a = this.anchor && this.anchor.itemId === s.item.id ? this.anchor : null;
+          await s.sink.resume(s.id);
+          this.startFeed(s, a?.segment ?? 0, a?.text_cp ?? 0, true);
+        }
+        return;
+      }
+      if (pb.status !== "paused" && pb.status !== "error") return;
+      const a = this.anchor;
+      const item = a ? this.o.getItem(a.itemId) : undefined;
+      if (!a || !item) return;
+      const { itemId: _, ...from } = a;
+      await this.doPlay(item, from);
+    });
   }
 
-  async toggle(): Promise<void> {
+  toggle(): Promise<"paused" | "resumed" | "none"> {
     const st = this.o.state.get().playback.status;
-    if (st === "playing" || st === "loading") await this.pause();
-    else if (st === "paused") await this.resume();
+    if (st === "playing" || st === "loading") return this.pause().then(() => "paused" as const);
+    if (st === "paused" || st === "error") return this.resume().then(() => "resumed" as const);
+    return Promise.resolve("none");
   }
 
-  async stop(): Promise<void> {
+  /** Always ends idle. The anchor is kept so `play` can pick up where this stopped. */
+  stop(): Promise<void> {
+    return this.serial(async () => {
+      await this.closeSession();
+      this.persistNow();
+      this.setPlayback(idlePlayback(this.rate()));
+    });
+  }
+
+  /** The anchor restored after a daemon restart. */
+  restoreAnchor(itemId: string, anchor: Anchor): void {
+    this.anchor = { itemId, ...anchor };
+  }
+
+  anchorFor(itemId: string): Anchor | null {
+    if (!this.anchor || this.anchor.itemId !== itemId) return null;
+    const { itemId: _, ...a } = this.anchor;
+    return a;
+  }
+
+  current(): Session | null {
+    return this.session;
+  }
+
+  /** Waits for every queued mutation. For tests and shutdown. */
+  idle(): Promise<void> {
+    return this.chain.then(
+      () => {},
+      () => {},
+    );
+  }
+
+  // MARK: internals
+
+  private serial<T>(fn: () => Promise<T>): Promise<T> {
+    const run = this.chain.then(fn, fn);
+    this.chain = run.catch(() => {});
+    return run;
+  }
+
+  private rate(): number {
+    return this.o.state.get().playback.rate;
+  }
+
+  private async closeSession(): Promise<void> {
     const s = this.session;
     if (!s) return;
     this.session = null;
     s.done = true;
-    s.abort.abort();
+    s.feedGen++;
+    this.wake(s);
     try {
       await s.sink.flush(s.id);
       await s.sink.close(s.id);
     } catch (e) {
       this.o.log.debug("sink close failed", { error: String(e) });
     }
-    this.o.state.update((st) => ({ ...st, playback: idlePlayback() }));
-  }
-
-  current(): Session | null {
-    return this.session;
   }
 
   private bind(sink: Sink): void {
@@ -143,214 +255,315 @@ export class PlaybackController {
     sink.on("gone", this.onGone);
   }
 
-  /** Sequential feeder: synthesize or load each segment, enqueue, gate on the playhead for laziness. */
-  private async feed(session: Session, from: number): Promise<void> {
-    const prefetch = this.o.prefetch ?? 1;
-    const segs = session.script.segments;
-    try {
-      for (let k = from; k < segs.length; k++) {
-        if (session.done) return;
-        if (k > from + prefetch) await this.waitForPlayhead(session, k - prefetch);
-        if (session.done) return;
-        await this.produceSegment(session, k);
-      }
-      if (!session.done) await session.sink.end(session.id);
-    } catch (e) {
-      if (session.done) return;
-      const err = e instanceof ProviderError ? e : new ProviderError("error", String(e));
-      this.o.log.error("synthesis failed", {
-        item: session.item.id,
-        kind: err.kind,
-        error: err.message,
-      });
-      const code =
-        err.kind === "auth"
-          ? "provider_auth"
-          : err.kind === "limit"
-            ? "provider_limit"
-            : "provider_error";
-      this.o.state.update((s) => ({
-        ...s,
-        playback: { ...s.playback, status: "error", error: { code, message: err.message } },
-      }));
-    }
+  /** New feed from (segment, segment code point). With `flush`, the sink drops what it holds first. */
+  private startFeed(s: Session, segment: number, textCp: number, flush: boolean): void {
+    s.feedGen++;
+    const gen = s.feedGen;
+    this.wake(s);
+    s.feedStart = s.cursor;
+    s.position = s.cursor;
+    s.ranges = [];
+    s.playheadSegment = segment;
+    const seg = s.script.segments[segment];
+    const offset = seg ? itemOffset(seg, textCp) : 0;
+    this.setPlayback({
+      ...this.o.state.get().playback,
+      status: "loading",
+      item_id: s.item.id,
+      segment,
+      frame: 0,
+      offset_cp: offset,
+      paused_reason: null,
+      error: null,
+    });
+    void (async () => {
+      if (flush) await s.sink.flush(s.id).catch(() => {});
+      await this.feed(s, gen, segment, textCp);
+    })();
   }
 
-  private async produceSegment(session: Session, k: number): Promise<void> {
-    const seg = session.script.segments[k];
-    if (!seg) return;
-    const provider = this.o.provider();
-    const req = {
-      text: seg.text,
-      voice: this.o.voice(),
-      model: this.o.model(),
-      format: "pcm_24000" as const,
-      ...(k > 0 && session.script.segments[k - 1]
-        ? { previousText: tail(session.script.segments[k - 1]?.text ?? "") }
-        : {}),
-      ...(session.script.segments[k + 1]
-        ? { nextText: head(session.script.segments[k + 1]?.text ?? "") }
-        : {}),
+  private stale(s: Session, gen: number): boolean {
+    return s.done || s.feedGen !== gen;
+  }
+
+  private piece(s: Session, segment: number, from = 0): PieceRequest {
+    const segs = s.script.segments;
+    const seg = segs[segment];
+    const text = [...(seg?.text ?? "")];
+    const prev = from > 0 ? text.slice(0, from) : [...(segs[segment - 1]?.text ?? "")];
+    const next = [...(segs[segment + 1]?.text ?? "")];
+    const prevTail = prev.slice(Math.max(0, prev.length - 300)).join("");
+    const nextHead = next.slice(0, 300).join("");
+    return {
+      itemId: s.item.id,
+      segment,
+      text: text.slice(from).join(""),
+      ...(prevTail ? { previousText: prevTail } : {}),
+      ...(nextHead ? { nextText: nextHead } : {}),
     };
-    const key = (this.o.cache.constructor as typeof SegmentCache).key(provider.id, req);
-    const startFrame = session.nextFrame;
-    const cached = this.o.cache.get(key);
-    if (cached) {
-      await this.enqueueAll(session, startFrame, cached.pcm);
-      this.commit(session, k, {
-        startFrame,
-        frames: cached.pcm.length / 2,
-        alignment: cached.alignment,
-      });
-      this.o.log.debug("segment from cache", { item: session.item.id, segment: k });
-      return;
-    }
-    const stream = provider.synthesize({ ...req, signal: session.abort.signal });
-    const parts: Uint8Array[] = [];
-    const alignment: Alignment = { chars: [], startMs: [], endMs: [] };
-    let hasAlignment = false;
-    let frame = startFrame;
-    const t0 = performance.now();
-    let status = "ok";
-    try {
-      for await (const chunk of stream) {
-        if (session.done) return;
-        if (chunk.alignment) {
-          hasAlignment = true;
-          alignment.chars.push(...chunk.alignment.chars);
-          alignment.startMs.push(...chunk.alignment.startMs);
-          alignment.endMs.push(...chunk.alignment.endMs);
-        }
-        if (chunk.pcm.length === 0) continue;
-        parts.push(chunk.pcm);
-        await session.sink.enqueue(session.id, frame, chunk.pcm);
-        frame += chunk.pcm.length / 2;
-      }
-    } catch (e) {
-      status = e instanceof ProviderError ? e.kind : "error";
-      throw e;
-    } finally {
-      const meta = await stream.meta.catch(() => null);
-      this.ledger({
-        ts: new Date().toISOString(),
-        item_id: session.item.id,
-        segment: k,
-        chars: [...seg.text].length,
-        cost: meta?.cost ?? null,
-        request_id: meta?.requestId ?? null,
-        status,
-        ttfb_ms: meta ? Math.round(meta.ttfbMs) : null,
-        total_ms: Math.round(performance.now() - t0),
-      });
-    }
-    const pcm = concat(parts);
-    this.o.cache.put(key, pcm, hasAlignment ? alignment : null);
-    this.commit(session, k, {
-      startFrame,
-      frames: pcm.length / 2,
-      alignment: hasAlignment ? alignment : null,
-    });
   }
 
-  private commit(session: Session, k: number, audio: SegmentAudio): void {
-    session.segments[k] = audio;
-    session.nextFrame = audio.startFrame + audio.frames;
-  }
-
-  private async enqueueAll(session: Session, startFrame: number, pcm: Uint8Array): Promise<void> {
-    const chunkBytes = (this.o.chunkFrames ?? SAMPLE_RATE / 10) * 2;
-    let frame = startFrame;
-    for (let off = 0; off < pcm.length; off += chunkBytes) {
-      if (session.done) return;
-      const slice = pcm.subarray(off, Math.min(off + chunkBytes, pcm.length));
-      await session.sink.enqueue(session.id, frame, slice);
-      frame += slice.length / 2;
-    }
-  }
-
-  private waitForPlayhead(session: Session, segment: number): Promise<void> {
-    if (session.playheadSegment >= segment) return Promise.resolve();
-    return new Promise((resolve) => {
-      const check = () => {
-        if (session.done || session.playheadSegment >= segment) {
-          this.o.state.off("change", check);
-          session.abort.signal.removeEventListener("abort", check);
-          resolve();
-        }
+  /** Finds or starts the audio for (segment, code point) and the frame inside it to start from. */
+  private async locate(
+    s: Session,
+    segment: number,
+    textCp: number,
+  ): Promise<{ buf: AudioBuffer; pieceStart: number; startFrame: number }> {
+    const whole = this.o.synth.peek(this.piece(s, segment));
+    if (textCp === 0)
+      return {
+        buf: whole ?? this.o.synth.get(this.piece(s, segment)),
+        pieceStart: 0,
+        startFrame: 0,
       };
-      this.o.state.on("change", check);
-      session.abort.signal.addEventListener("abort", check, { once: true });
-    });
+    if (whole) {
+      const frame = await frameForChar(whole, textCp);
+      if (frame !== null) return { buf: whole, pieceStart: 0, startFrame: frame };
+    }
+    // Not synthesized: speak from the start of the sentence containing the target (spec 05 and 06).
+    const seg = s.script.segments[segment];
+    const from = sentenceStartAt(seg?.text ?? "", textCp);
+    const buf =
+      from === 0
+        ? this.o.synth.get(this.piece(s, segment))
+        : this.o.synth.get(this.piece(s, segment, from));
+    const frame = await frameForChar(buf, textCp - from);
+    return { buf, pieceStart: from, startFrame: frame ?? 0 };
+  }
+
+  private async feed(s: Session, gen: number, segment: number, textCp: number): Promise<void> {
+    const prefetch = this.o.prefetch ?? 1;
+    const chunk = this.o.chunkFrames ?? SAMPLE_RATE / 10;
+    let k = segment;
+    let c = textCp;
+    let enqueuedOf: { buf: AudioBuffer; pieceStart: number; frame: number } | null = null;
+    try {
+      for (; k < s.script.segments.length; k++, c = 0) {
+        if (this.stale(s, gen)) return;
+        if (k > segment) await this.waitForPlayhead(s, gen, k - prefetch);
+        if (this.stale(s, gen)) return;
+        const { buf, pieceStart, startFrame } = await this.locate(s, k, c);
+        if (this.stale(s, gen)) return;
+        void this.prefetchAfter(s, gen, k, prefetch);
+        if (buf.error && buf.frames <= startFrame)
+          throw new FeedError(buf.error, this.anchorAt(s, k, c));
+        let f = startFrame;
+        for (;;) {
+          if (this.stale(s, gen)) return;
+          if (f < buf.frames) {
+            await this.backpressure(s, gen);
+            if (this.stale(s, gen)) return;
+            const bytes = buf.read(f, chunk);
+            const n = bytes.length / 2;
+            this.addRange(s, {
+              streamStart: s.cursor,
+              frames: n,
+              segment: k,
+              pieceStart,
+              pieceFrame: f,
+              buf,
+            });
+            const at = s.cursor;
+            s.cursor += n;
+            f += n;
+            enqueuedOf = { buf, pieceStart, frame: f };
+            await s.sink.enqueue(s.id, at, bytes);
+            continue;
+          }
+          if (buf.done) {
+            if (buf.error) {
+              const heard = enqueuedOf && enqueuedOf.buf === buf ? enqueuedOf : null;
+              const charAt = heard
+                ? heard.pieceStart + charForFrame(buf.alignment, heard.frame)
+                : pieceStart;
+              const restart = sentenceStartAt(s.script.segments[k]?.text ?? "", charAt);
+              throw new FeedError(buf.error, this.anchorAt(s, k, restart));
+            }
+            break;
+          }
+          await buf.waitFor(f);
+        }
+      }
+      if (!this.stale(s, gen)) await s.sink.end(s.id);
+    } catch (e) {
+      if (this.stale(s, gen)) return;
+      const fe =
+        e instanceof FeedError
+          ? e
+          : new FeedError(new ProviderError("error", String(e)), this.anchorAt(s, k, c));
+      this.o.log.error("playback stopped by an error", {
+        item: s.item.id,
+        kind: fe.failure.kind,
+        error: fe.failure.message,
+      });
+      this.setAnchor({ itemId: s.item.id, ...fe.anchor }, true);
+      this.setPlayback({
+        ...this.o.state.get().playback,
+        status: "error",
+        error: { code: ERROR_CODES[fe.failure.kind], message: fe.failure.message },
+      });
+    }
+  }
+
+  /** Spec 05: once segment k plays, the next `prefetch` segments may be synthesized, independent of the feed. */
+  private async prefetchAfter(s: Session, gen: number, k: number, prefetch: number): Promise<void> {
+    await this.waitForPlayhead(s, gen, k);
+    if (this.stale(s, gen)) return;
+    for (let j = k + 1; j <= k + prefetch && j < s.script.segments.length; j++)
+      this.o.synth.get(this.piece(s, j));
+  }
+
+  private anchorAt(s: Session, segment: number, textCp: number): Anchor {
+    const seg = s.script.segments[segment];
+    return { segment, text_cp: textCp, offset_cp: seg ? itemOffset(seg, textCp) : 0 };
+  }
+
+  private addRange(s: Session, r: Range): void {
+    const last = s.ranges.at(-1);
+    if (
+      last &&
+      last.buf === r.buf &&
+      last.segment === r.segment &&
+      last.streamStart + last.frames === r.streamStart &&
+      last.pieceFrame + last.frames === r.pieceFrame
+    ) {
+      last.frames += r.frames;
+    } else s.ranges.push(r);
+  }
+
+  private async backpressure(s: Session, gen: number): Promise<void> {
+    const ahead = this.o.aheadFrames ?? SAMPLE_RATE * 3;
+    while (!this.stale(s, gen) && s.cursor - Math.max(s.position, s.feedStart) >= ahead)
+      await this.nextWake(s);
+  }
+
+  private async waitForPlayhead(s: Session, gen: number, segment: number): Promise<void> {
+    while (!this.stale(s, gen) && s.playheadSegment < segment) await this.nextWake(s);
+  }
+
+  private nextWake(s: Session): Promise<void> {
+    return new Promise((r) => s.wakers.push(r));
+  }
+
+  private wake(s: Session): void {
+    const w = s.wakers;
+    s.wakers = [];
+    for (const r of w) r();
+  }
+
+  private locateFrame(s: Session, frame: number): { range: Range; pieceFrame: number } | null {
+    let found: Range | null = null;
+    for (const r of s.ranges) {
+      if (r.streamStart <= frame) found = r;
+      else break;
+    }
+    if (!found) return null;
+    const into = Math.min(frame - found.streamStart, Math.max(0, found.frames - 1));
+    return { range: found, pieceFrame: found.pieceFrame + into };
   }
 
   private handlePosition(p: SinkPosition): void {
     const s = this.session;
-    if (!s || p.streamId !== s.id) return;
-    const k = segmentAt(s, p.frame);
-    const audio = k >= 0 ? s.segments[k] : null;
-    const offsetCp = audio ? offsetInSegment(audio, p.frame) : 0;
-    s.playheadSegment = Math.max(s.playheadSegment, k);
-    this.o.state.update((st) => ({
-      ...st,
-      playback: {
-        ...st.playback,
-        segment: Math.max(k, 0),
-        frame: p.frame,
-        offset_cp: offsetCp,
-        rate: p.rate,
-      },
-    }));
+    if (!s || p.streamId !== s.id || p.frame < s.feedStart) return;
+    s.position = p.frame;
+    this.wake(s);
+    const at = this.locateFrame(s, p.frame);
+    if (!at) return;
+    const { range, pieceFrame } = at;
+    const textCp = range.pieceStart + charForFrame(range.buf.alignment, pieceFrame);
+    const seg = s.script.segments[range.segment];
+    const offset = seg ? itemOffset(seg, textCp) : 0;
+    s.playheadSegment = Math.max(s.playheadSegment, range.segment);
+    this.wake(s);
+    this.setAnchor(
+      { itemId: s.item.id, segment: range.segment, text_cp: textCp, offset_cp: offset },
+      false,
+    );
+    this.setPlayback({
+      ...this.o.state.get().playback,
+      segment: range.segment,
+      frame: pieceFrame,
+      offset_cp: offset,
+      rate: p.rate,
+    });
+    this.o.onPosition?.({
+      item_id: s.item.id,
+      segment: range.segment,
+      frame: pieceFrame,
+      offset_cp: offset,
+      rate: p.rate,
+      at: p.at,
+    });
   }
 
   private handleSinkState(e: SinkStateEvent): void {
     const s = this.session;
     if (!s || e.streamId !== s.id) return;
-    this.o.state.update((st) => {
-      const pb: Playback = { ...st.playback };
-      switch (e.state) {
-        case "playing":
-          pb.status = "playing";
-          pb.paused_reason = null;
-          break;
-        case "buffering":
-          pb.status = "loading";
-          break;
-        case "paused":
-          pb.status = "paused";
-          pb.paused_reason = e.reason ?? "user";
-          break;
-        case "ended":
-          pb.status = "ended";
-          s.done = true;
-          break;
-      }
-      return { ...st, playback: pb };
-    });
-    if (e.state === "ended") {
-      void s.sink.close(s.id).catch(() => {});
-      this.session = null;
+    if (e.state === "paused" && e.frame !== undefined && e.frame >= s.feedStart) {
+      this.handlePosition({
+        streamId: e.streamId,
+        frame: e.frame,
+        rate: this.rate(),
+        at: Date.now(),
+      });
     }
+    const pb: Playback = { ...this.o.state.get().playback };
+    if (pb.status === "error" && e.state !== "paused" && e.state !== "ended") return;
+    switch (e.state) {
+      case "playing":
+        if (pb.status === "paused" && pb.paused_reason !== "user") return; // device loss waits for an explicit resume
+        pb.status = "playing";
+        pb.paused_reason = null;
+        break;
+      case "buffering":
+        if (pb.status === "paused") return;
+        pb.status = "loading";
+        break;
+      case "paused":
+        pb.status = "paused";
+        pb.paused_reason = e.reason ?? "user";
+        this.persistNow();
+        break;
+      case "ended":
+        pb.status = "ended";
+        s.done = true;
+        this.session = null;
+        this.anchor = null;
+        this.o.persistAnchor?.(s.item.id, null);
+        void s.sink.close(s.id).catch(() => {});
+        break;
+    }
+    this.setPlayback(pb);
   }
 
   private handleSinkGone(): void {
     const s = this.session;
     if (!s) return;
     s.done = true;
-    s.abort.abort();
+    s.feedGen++;
+    this.wake(s);
     this.session = null;
-    this.o.state.update((st) => ({
-      ...st,
-      playback: { ...st.playback, status: "paused", paused_reason: "device" },
-    }));
+    this.persistNow();
+    const st = this.o.state.get().playback.status;
+    if (st === "idle" || st === "ended") return;
+    this.setPlayback({ ...this.o.state.get().playback, status: "paused", paused_reason: "device" });
   }
 
-  private ledger(entry: Record<string, unknown>): void {
-    try {
-      appendFileSync(this.o.usagePath, `${JSON.stringify(entry)}\n`, { mode: 0o600 });
-      this.o.onUsage?.();
-    } catch (e) {
-      this.o.log.warn("usage ledger write failed", { error: String(e) });
-    }
+  private setPlayback(pb: Playback): void {
+    this.o.state.update((st) => ({ ...st, playback: pb }));
+  }
+
+  private setAnchor(a: AnchorState, persist: boolean): void {
+    this.anchor = a;
+    const now = Date.now();
+    if (persist || now - this.lastPersist >= (this.o.anchorPersistMs ?? 5000)) this.persistNow();
+  }
+
+  private persistNow(): void {
+    if (!this.anchor) return;
+    this.lastPersist = Date.now();
+    const { itemId, ...a } = this.anchor;
+    this.o.persistAnchor?.(itemId, a);
   }
 }
 
@@ -361,54 +574,41 @@ export class NoSinkError extends Error {
   }
 }
 
-export function idlePlayback(): Playback {
+export function idlePlayback(rate = 1): Playback {
   return {
     status: "idle",
     item_id: null,
     segment: 0,
     offset_cp: 0,
     frame: 0,
-    rate: 1,
+    rate,
     paused_reason: null,
     error: null,
   };
 }
 
-function segmentAt(session: Session, frame: number): number {
-  let found = -1;
-  for (const [i, a] of session.segments.entries()) {
-    if (a && a.startFrame <= frame) found = i;
+/** Last alignment character whose start is at or before the frame. */
+export function charForFrame(a: Alignment, frame: number): number {
+  const ms = (frame / SAMPLE_RATE) * 1000;
+  let lo = 0;
+  let hi = a.startMs.length - 1;
+  let best = 0;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if ((a.startMs[mid] ?? 0) <= ms) {
+      best = mid;
+      lo = mid + 1;
+    } else hi = mid - 1;
   }
-  return found;
+  return best;
 }
 
-function offsetInSegment(audio: SegmentAudio, frame: number): number {
-  if (!audio.alignment) return 0;
-  const ms = ((frame - audio.startFrame) / SAMPLE_RATE) * 1000;
-  let idx = 0;
-  const starts = audio.alignment.startMs;
-  for (let i = 0; i < starts.length; i++) {
-    if ((starts[i] ?? 0) <= ms) idx = i;
-    else break;
-  }
-  return idx;
-}
-
-function concat(parts: Uint8Array[]): Uint8Array {
-  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
-  let o = 0;
-  for (const p of parts) {
-    out.set(p, o);
-    o += p.length;
-  }
-  return out;
-}
-
-function tail(s: string, n = 300): string {
-  const cps = [...s];
-  return cps.slice(Math.max(0, cps.length - n)).join("");
-}
-
-function head(s: string, n = 300): string {
-  return [...s].slice(0, n).join("");
+/** Frame where character `cp` of the piece starts, once alignment reaches it. Null if it never does. */
+export async function frameForChar(buf: AudioBuffer, cp: number): Promise<number | null> {
+  if (cp <= 0) return 0;
+  while (buf.alignment.chars.length <= cp && !buf.done)
+    await buf.waitFor(Number.MAX_SAFE_INTEGER, cp);
+  const ms = buf.alignment.startMs[cp];
+  if (ms === undefined) return null;
+  return Math.round((ms / 1000) * SAMPLE_RATE);
 }

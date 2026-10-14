@@ -21,7 +21,8 @@ export interface SynthChunk {
 
 export interface SynthMeta {
   requestId: string | null;
-  cost: number | null;
+  /** `character-cost` header: provider credits. */
+  credits: number | null;
   ttfbMs: number;
 }
 
@@ -35,15 +36,28 @@ export interface TtsProvider {
   synthesize(req: SynthRequest): SynthStream;
 }
 
-export type ProviderErrorKind = "auth" | "limit" | "error";
+/**
+ * Spec 05 error classes. auth and quota never retry automatically; limit and error retry with backoff
+ * while none of the segment's audio has reached the sink. `beforeAccept` is true when the provider
+ * rejected the request outright (nothing billed).
+ */
+export type ProviderErrorKind = "auth" | "quota" | "limit" | "error" | "budget";
 
 export class ProviderError extends Error {
   readonly kind: ProviderErrorKind;
+  /** True when the provider never accepted the request, so it was not billed. */
+  readonly beforeAccept: boolean;
   readonly status: number | null;
-  constructor(kind: ProviderErrorKind, message: string, status: number | null = null) {
+  constructor(
+    kind: ProviderErrorKind,
+    message: string,
+    status: number | null = null,
+    beforeAccept = false,
+  ) {
     super(message);
     this.name = "ProviderError";
     this.kind = kind;
+    this.beforeAccept = beforeAccept;
     this.status = status;
   }
 }

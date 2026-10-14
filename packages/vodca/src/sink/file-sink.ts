@@ -4,12 +4,14 @@ import type { Sink } from "./sink.ts";
 interface Stream {
   sampleRate: number;
   chunks: { frame: number; pcm: Uint8Array }[];
-  queuedFrames: number;
+  queuedEnd: number;
   position: number;
   rate: number;
   paused: boolean;
   ended: boolean;
   finished: boolean;
+  /** After open or flush, the next enqueue sets the clock, like the helper. */
+  retime: boolean;
 }
 
 /** Test sink with a virtual clock. Records every call; `advance(ms)` moves playback. */
@@ -23,22 +25,25 @@ export class FileSink extends EventEmitter implements Sink {
     this.streams.set(streamId, {
       sampleRate,
       chunks: [],
-      queuedFrames: 0,
+      queuedEnd: 0,
       position: 0,
       rate: 1,
       paused: false,
       ended: false,
       finished: false,
+      retime: true,
     });
   }
   async enqueue(streamId: string, frame: number, pcm: Uint8Array): Promise<void> {
     const s = this.must(streamId);
-    s.chunks.push({ frame, pcm });
-    s.queuedFrames = Math.max(s.queuedFrames, frame + pcm.length / 2);
-    if (s.chunks.length === 1) {
+    if (s.retime) {
+      s.position = frame;
+      s.retime = false;
       this.calls.push(`first-enqueue ${streamId} ${frame}`);
-      this.emit("state", { streamId, state: "playing" });
+      if (!s.paused) this.emit("state", { streamId, state: "playing" });
     }
+    s.chunks.push({ frame, pcm });
+    s.queuedEnd = Math.max(s.queuedEnd, frame + pcm.length / 2);
   }
   async end(streamId: string): Promise<void> {
     this.calls.push(`end ${streamId}`);
@@ -48,14 +53,15 @@ export class FileSink extends EventEmitter implements Sink {
     this.calls.push(`flush ${streamId}`);
     const s = this.must(streamId);
     s.chunks = [];
-    s.queuedFrames = s.position;
     s.ended = false;
     s.finished = false;
+    s.retime = true;
   }
   async pause(streamId: string): Promise<void> {
     this.calls.push(`pause ${streamId}`);
-    this.must(streamId).paused = true;
-    this.emit("state", { streamId, state: "paused", reason: "user" });
+    const s = this.must(streamId);
+    s.paused = true;
+    this.emit("state", { streamId, state: "paused", reason: "user", frame: s.position });
   }
   async resume(streamId: string): Promise<void> {
     this.calls.push(`resume ${streamId}`);
@@ -76,19 +82,31 @@ export class FileSink extends EventEmitter implements Sink {
     const s = this.streams.get(streamId);
     if (!s || s.paused || s.finished) return;
     const frames = Math.round((ms / 1000) * s.sampleRate * s.rate);
-    s.position = Math.min(s.queuedFrames, s.position + frames);
+    s.position = Math.min(s.queuedEnd, s.position + frames);
     this.emit("position", { streamId, frame: s.position, rate: s.rate, at: Date.now() });
-    if (s.ended && s.position >= s.queuedFrames) {
+    if (s.ended && s.position >= s.queuedEnd) {
       s.finished = true;
       this.emit("state", { streamId, state: "ended" });
     }
   }
 
-  /** Simulate the output device disappearing. */
+  /** Simulate the output device disappearing: the queue is gone, the position is kept. */
   deviceLost(streamId: string): void {
     const s = this.must(streamId);
     s.paused = true;
-    this.emit("state", { streamId, state: "paused", reason: "device" });
+    s.chunks = [];
+    s.retime = true;
+    this.emit("state", { streamId, state: "paused", reason: "device", frame: s.position });
+  }
+
+  /** Simulate the connection to the sink dropping. */
+  disconnect(): void {
+    this.emit("gone");
+  }
+
+  queuedAhead(streamId: string): number {
+    const s = this.must(streamId);
+    return s.queuedEnd - s.position;
   }
 
   pcm(streamId: string): Uint8Array {
