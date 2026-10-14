@@ -56,6 +56,15 @@ function setup(opts: { provider?: FakeProvider; noSink?: boolean; cacheDir?: str
 
 const settle = () => new Promise((r) => setTimeout(r, 30));
 
+/** Poll until the condition holds; timing-independent on slow machines. */
+async function until(cond: () => boolean, ms = 3000): Promise<void> {
+  const deadline = Date.now() + ms;
+  while (!cond()) {
+    if (Date.now() > deadline) throw new Error("condition not met in time");
+    await new Promise((r) => setTimeout(r, 5));
+  }
+}
+
 test("play without a sink fails with NoSinkError", async () => {
   const { ctl } = setup({ noSink: true });
   await assert.rejects(ctl.play(item("hello")), NoSinkError);
@@ -65,6 +74,7 @@ test("play streams segment 0, prefetches 1, then gates on the playhead", async (
   const text = distinct(60); // ~4000 chars, 7 segments
   const { ctl, provider, sink, state } = setup();
   await ctl.play(item(text));
+  await until(() => provider.requests.length >= 2 && (ctl.current()?.segments[1] ?? null) !== null);
   await settle();
   assert.equal(state.get().playback.status, "playing");
   assert.equal(provider.requests.length, 2, "segment 0 and 1 synthesized, 2 waits for playhead");
@@ -72,7 +82,7 @@ test("play streams segment 0, prefetches 1, then gates on the playhead", async (
   assert.ok(s);
   // advance into segment 1: segment 2 may now be produced
   sink.advance(s.id, 40_000);
-  await settle();
+  await until(() => provider.requests.length >= 3);
   assert.equal(state.get().playback.segment, 1);
   assert.equal(provider.requests.length, 3);
   assert.equal(provider.requests[1]?.previousText?.length, 300);
@@ -84,6 +94,7 @@ test("stop early leaves later segments unsynthesized, replay comes from cache", 
   const cacheDir = mkdtempSync(join(dir, "cache-"));
   const first = setup({ cacheDir });
   await first.ctl.play(item(text));
+  await until(() => (first.ctl.current()?.segments[1] ?? null) !== null);
   await settle();
   await first.ctl.stop();
   assert.equal(first.provider.requests.length, 2);
@@ -92,7 +103,7 @@ test("stop early leaves later segments unsynthesized, replay comes from cache", 
 
   const second = setup({ cacheDir });
   await second.ctl.play(item(text));
-  await settle();
+  await until(() => (second.ctl.current()?.segments[1] ?? null) !== null);
   assert.equal(second.provider.requests.length, 0, "first two segments came from cache");
   const ledger = readFileSync(first.usagePath, "utf8").trim().split("\n");
   assert.equal(ledger.length, 2);
