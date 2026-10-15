@@ -22,8 +22,10 @@ after(async () => {
 
 const status = async () => JSON.parse((await h.runAsync(["status", "--json"])).stdout) as State;
 
-test("play with no sink connected fails cleanly", () => {
+test("play with no sink connected fails cleanly", async () => {
   h.run(["hook", "claude-code"], fixture("hooks/claude-code/stop-ghostty.json"));
+  // The daemon picks the spool file up through its watcher; wait for the item before playing.
+  await waitFor(async () => (await status()).latest_item_id !== null);
   const r = h.run(["play"]);
   assert.equal(r.code, 1);
   assert.match(r.stderr, /no audio sink/);
