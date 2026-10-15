@@ -114,6 +114,7 @@ export type Playback = z.infer<typeof PlaybackSchema>;
 /** Actions a hotkey can trigger. The helper maps each to an RPC. */
 export const HotkeyActionSchema = z.enum([
   "speak_selection",
+  "read_latest",
   "toggle",
   "stop",
   "back",

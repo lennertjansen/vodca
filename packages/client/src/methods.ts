@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+  HelperReportSchema,
   ItemSummarySchema,
   ItemWithScriptSchema,
   PausedReasonSchema,
@@ -43,6 +44,19 @@ export const methods = {
     }),
     result: ItemRef,
   },
+  read_latest: { params: Empty, result: ItemRef },
+  "rate.step": {
+    params: z.object({ direction: z.union([z.literal(1), z.literal(-1)]) }),
+    result: StateSchema,
+  },
+  "hotkeys.get": {
+    params: Empty,
+    result: z.object({
+      hotkeys: z.record(z.string(), z.string()),
+      skip_seconds: z.number().positive(),
+    }),
+  },
+  "helper.report": { params: HelperReportSchema, result: Ok },
   pause: { params: Empty, result: StateSchema },
   resume: { params: Empty, result: StateSchema },
   toggle: { params: Empty, result: StateSchema },

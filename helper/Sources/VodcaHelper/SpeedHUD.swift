@@ -1,0 +1,70 @@
+import AppKit
+
+/// A small transient overlay, like the system volume HUD: never takes focus, ignores the mouse,
+/// shows on every Space, fades after a moment. Main thread only.
+final class SpeedHUD {
+    static let shared = SpeedHUD()
+
+    private let panel: NSPanel
+    private let label: NSTextField
+    private var hideWork: DispatchWorkItem?
+
+    static func format(_ rate: Double) -> String {
+        let s = String(format: "%.2f", rate)
+            .replacingOccurrences(of: #"0+$"#, with: "", options: .regularExpression)
+            .replacingOccurrences(of: #"\.$"#, with: "", options: .regularExpression)
+        return "\(s)x"
+    }
+
+    private init() {
+        panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 140, height: 64),
+                        styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
+        panel.level = .statusBar
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = true
+        panel.ignoresMouseEvents = true
+        panel.hidesOnDeactivate = false
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient, .ignoresCycle]
+
+        let effect = NSVisualEffectView(frame: panel.contentView?.bounds ?? .zero)
+        effect.material = .hudWindow
+        effect.state = .active
+        effect.blendingMode = .behindWindow
+        effect.wantsLayer = true
+        effect.layer?.cornerRadius = 14
+        effect.layer?.masksToBounds = true
+        effect.autoresizingMask = [.width, .height]
+
+        label = NSTextField(labelWithString: "")
+        label.font = .monospacedDigitSystemFont(ofSize: 28, weight: .semibold)
+        label.alignment = .center
+        label.textColor = .labelColor
+        label.translatesAutoresizingMaskIntoConstraints = false
+        effect.addSubview(label)
+        NSLayoutConstraint.activate([
+            label.centerXAnchor.constraint(equalTo: effect.centerXAnchor),
+            label.centerYAnchor.constraint(equalTo: effect.centerYAnchor),
+        ])
+        panel.contentView = effect
+    }
+
+    func show(_ text: String) {
+        label.stringValue = text
+        let screen = NSScreen.screens.first { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) } ?? NSScreen.main
+        if let f = screen?.visibleFrame {
+            panel.setFrameOrigin(NSPoint(x: f.midX - panel.frame.width / 2, y: f.minY + f.height * 0.14))
+        }
+        hideWork?.cancel()
+        panel.alphaValue = 1
+        panel.orderFrontRegardless()
+        let work = DispatchWorkItem { [weak self] in
+            NSAnimationContext.runAnimationGroup({ ctx in
+                ctx.duration = 0.25
+                self?.panel.animator().alphaValue = 0
+            }, completionHandler: { self?.panel.orderOut(nil) })
+        }
+        hideWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8, execute: work)
+    }
+}

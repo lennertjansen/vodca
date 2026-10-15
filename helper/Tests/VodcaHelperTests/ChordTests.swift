@@ -19,3 +19,12 @@ final class ChordTests: XCTestCase {
         XCTAssertThrowsError(try Chord.parse("ctrl+banana")) { XCTAssertEqual($0 as? Chord.ParseError, .unknownKey("banana")) }
     }
 }
+
+final class SpeedHUDFormatTests: XCTestCase {
+    func testFormat() {
+        XCTAssertEqual(SpeedHUD.format(1), "1x")
+        XCTAssertEqual(SpeedHUD.format(1.1), "1.1x")
+        XCTAssertEqual(SpeedHUD.format(1.25), "1.25x")
+        XCTAssertEqual(SpeedHUD.format(1.4), "1.4x")
+    }
+}

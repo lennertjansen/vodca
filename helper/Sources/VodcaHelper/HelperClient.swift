@@ -106,7 +106,7 @@ final class HelperClient {
 
     // MARK: hotkeys and selection
 
-    private static let actionOrder = ["speak_selection", "toggle", "stop", "back", "forward", "faster", "slower"]
+    private static let actionOrder = ["speak_selection", "read_latest", "toggle", "stop", "back", "forward", "faster", "slower"]
 
     /// Fetch chords from the daemon, register them on the main thread, report back.
     private func loadHotkeys(_ conn: JsonRpcConnection) {
@@ -121,7 +121,11 @@ final class HelperClient {
             let bindings = HelperClient.actionOrder.map { (action: $0, chord: map[$0] ?? "") }
             DispatchQueue.main.async {
                 if self.hotkeys == nil {
-                    self.hotkeys = Hotkeys { [weak self] action in self?.pressed(action) }
+                    self.hotkeys = Hotkeys { [weak self] action, pressed in
+                        // Selection capture waits for the chord to come up: a copy sent while ⌃⌥⌘ are
+                        // still held arrives as another chord (S4). Everything else acts on press.
+                        if action == "speak_selection" ? !pressed : pressed { self?.pressed(action) }
+                    }
                 }
                 let statuses = self.hotkeys?.register(bindings) ?? []
                 for s in statuses where !s.ok { Log.warn("hotkey not registered", ["action": s.action, "chord": s.chord, "error": s.error ?? ""]) }
@@ -188,25 +192,36 @@ final class HelperClient {
                 self.send("speak", ["text": result.text, "source": source])
             }
         case "toggle": send("toggle")
+        case "read_latest": send("read_latest")
         case "stop": send("stop")
         case "back": send("seek", ["by_seconds": -skipSeconds])
         case "forward": send("seek", ["by_seconds": skipSeconds])
-        case "faster": send("rate.step", ["direction": 1])
-        case "slower": send("rate.step", ["direction": -1])
+        case "faster": send("rate.step", ["direction": 1], onResult: Self.showRate)
+        case "slower": send("rate.step", ["direction": -1], onResult: Self.showRate)
         default: Log.warn("unknown hotkey action", ["action": action])
         }
     }
 
-    private func send(_ method: String, _ params: [String: Any]? = nil) {
+    private func send(_ method: String, _ params: [String: Any]? = nil, onResult: ((Any?) -> Void)? = nil) {
         queue.async { [weak self] in
             guard let conn = self?.connection else {
                 Log.warn("hotkey ignored, daemon not connected", ["method": method])
                 return
             }
             conn.request(method, params) { r in
-                if case .failure(let e) = r { Log.info("hotkey rpc failed", ["method": method, "message": e.message]) }
+                switch r {
+                case .failure(let e): Log.info("hotkey rpc failed", ["method": method, "message": e.message])
+                case .success(let v): onResult?(v)
+                }
             }
         }
+    }
+
+    /// Speed changes show a short HUD with the new speed.
+    private static func showRate(_ state: Any?) {
+        guard let pb = (state as? [String: Any])?["playback"] as? [String: Any],
+              let rate = (pb["rate"] as? NSNumber)?.doubleValue else { return }
+        DispatchQueue.main.async { SpeedHUD.shared.show(SpeedHUD.format(rate)) }
     }
 
     private func dropAllSinks() {

@@ -21,6 +21,7 @@ const USAGE = `usage:
   vodca hook <agent>            spool a hook payload from stdin
   vodca say [text]  (pour)      speak text from the argument or stdin
   vodca play [id|latest]        play an inbox item
+  vodca read                    read the latest agent reply from the start
   vodca pause | resume | toggle | stop
   vodca seek <+s|-s|seg:N>       rewind or forward by seconds, or jump to a segment
   vodca rate <0.75..2.0>
@@ -108,6 +109,15 @@ export async function main(argv: string[]): Promise<number> {
       const c = await client();
       if (!c) return 1;
       const r = await rpc(c, "play", { item: rest[0] ?? "latest" });
+      c.close();
+      if (!r.ok) return 1;
+      out(`playing ${(r.value as { item_id: string }).item_id}`);
+      return 0;
+    }
+    case "read": {
+      const c = await client();
+      if (!c) return 1;
+      const r = await rpc(c, "read_latest");
       c.close();
       if (!r.ok) return 1;
       out(`playing ${(r.value as { item_id: string }).item_id}`);

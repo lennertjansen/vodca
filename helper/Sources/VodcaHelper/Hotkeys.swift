@@ -14,19 +14,24 @@ final class Hotkeys {
     private var refs: [EventHotKeyRef] = []
     private var actions: [UInt32: String] = [:]
     private var handlerRef: EventHandlerRef?
-    private let onPress: (String) -> Void
+    /// Called with the action and whether the chord went down (true) or came up (false).
+    private let onEvent: (String, Bool) -> Void
 
-    init(onPress: @escaping (String) -> Void) {
-        self.onPress = onPress
+    init(onEvent: @escaping (_ action: String, _ pressed: Bool) -> Void) {
+        self.onEvent = onEvent
         Hotkeys.shared = self
-        var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+        var specs = [
+            EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed)),
+            EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyReleased)),
+        ]
         InstallEventHandler(GetApplicationEventTarget(), { _, event, _ -> OSStatus in
             var id = EventHotKeyID()
             GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID), nil,
                               MemoryLayout<EventHotKeyID>.size, nil, &id)
-            if let h = Hotkeys.shared, let action = h.actions[id.id] { h.onPress(action) }
+            let pressed = GetEventKind(event) == UInt32(kEventHotKeyPressed)
+            if let h = Hotkeys.shared, let action = h.actions[id.id] { h.onEvent(action, pressed) }
             return noErr
-        }, 1, &spec, nil, &handlerRef)
+        }, 2, &specs, nil, &handlerRef)
     }
 
     /// Replaces all registrations. Empty chords are skipped and reported as disabled.

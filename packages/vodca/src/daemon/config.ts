@@ -33,6 +33,7 @@ export const ConfigSchema = z.object({
   hotkeys: z
     .object({
       speak_selection: z.string().default("ctrl+alt+cmd+s"),
+      read_latest: z.string().default("ctrl+alt+cmd+r"),
       toggle: z.string().default("ctrl+alt+cmd+p"),
       stop: z.string().default("ctrl+alt+cmd+period"),
       back: z.string().default("ctrl+alt+cmd+left"),

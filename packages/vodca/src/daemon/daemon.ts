@@ -255,14 +255,23 @@ export class Daemon {
       await this.playback.resume();
       return this.state.get();
     });
+    // Play/pause: never interrupts. With nothing playing or paused, the latest agent reply,
+    // resuming where it was left.
     s.on("toggle", async () => {
       const r = await this.playback.toggle();
       if (r === "none") {
-        const latest = this.inbox.latest();
-        if (!latest) throw new RpcFault(ErrorCode.noItem, "inbox is empty");
-        await this.startPlayback(latest, this.playback.anchorFor(latest.id) ?? undefined);
+        const reply = this.inbox.latestReply();
+        if (!reply) throw new RpcFault(ErrorCode.noItem, "no agent reply yet");
+        await this.startPlayback(reply, this.playback.anchorFor(reply.id) ?? undefined);
       }
       return this.state.get();
+    });
+    // Read latest reply: always the newest agent reply, from the start, replacing whatever plays.
+    s.on("read_latest", async () => {
+      const reply = this.inbox.latestReply();
+      if (!reply) throw new RpcFault(ErrorCode.noItem, "no agent reply yet");
+      await this.startPlayback(reply);
+      return { item_id: reply.id };
     });
     s.on("rate.step", async (p) => {
       const direction = num(p, "direction");
