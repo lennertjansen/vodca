@@ -1,0 +1,8 @@
+{
+  "blocks": [
+    {
+      "text": "When an agent finishes a reply, the hook drops it into a local inbox and nothing plays until I ask for it. Pressing play renders the markdown into something worth listening to: code blocks are skipped, lists become short sentences, and links keep only their text. The daemon then streams speech from ElevenLabs one segment at a time, so stopping early never pays for audio I did not hear. Rewinding replays audio that already exists without another request. Speeding up happens locally in the helper, which keeps the pitch natural instead of sounding like a chipmunk. Everything runs as two small background processes that start with the login session.",
+      "heading": false
+    }
+  ]
+}

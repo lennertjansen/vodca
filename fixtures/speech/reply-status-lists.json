@@ -1,0 +1,84 @@
+{
+  "blocks": [
+    {
+      "text": "The app is built and tested across PRs #1 to 6. #1 to 3 are merged, and #4 to 6 are open for you to merge. It isn't installed on your Mac yet, and your sheet isn't imported yet, because both should run from main after the merges.",
+      "heading": false
+    },
+    {
+      "text": "What's done:",
+      "heading": false
+    },
+    {
+      "text": "#4 Calendar: current and longest streak, time practiced, a 12-month activity heatmap, and a month grid showing what you did each day and which redos are due when.",
+      "heading": false
+    },
+    {
+      "text": "#5 Auto-start and 7:00 reminder: npm run install agent keeps the server running at localhost port 4747 from login. At 7:00 (or when the Mac wakes, if it was asleep) a notification lists the redos due today plus your streak. Clicking it opens the app.",
+      "heading": false
+    },
+    {
+      "text": "#6 Import: reads the sheet export. I tested it against a copy of your sheet rebuilt from the screenshot. All 19 rows matched their real LeetCode problems, including the renamed NeetCode slug for Products of Array Except Self (to 238).",
+      "heading": false
+    },
+    {
+      "text": "How the earlier pieces behave in use:",
+      "heading": false
+    },
+    {
+      "text": "Logging: press N, or just paste or drop a LeetCode/NeetCode URL anywhere in the app. Title, number, difficulty and topics fill in. You pick minutes, result and redo days, then command return saves.",
+      "heading": false
+    },
+    {
+      "text": "Redos: logging the same problem again clears its pending redo. LeetCode and NeetCode links to the same problem count as one problem.",
+      "heading": false
+    },
+    {
+      "text": "Tests: 22 unit tests and 6 browser tests pass. The browser tests use the real LeetCode and NeetCode sites.",
+      "heading": false
+    },
+    {
+      "text": "Things to know:",
+      "heading": false
+    },
+    {
+      "text": "Merge conflict: #5 and #6 both edit the scripts list in package.json, so the second one you merge may conflict. Tell me and I'll rebase it.",
+      "heading": false
+    },
+    {
+      "text": "Screenshot reading is untested live: there's no API key on this machine, so that path is switched off. Prefill works from URLs alone. To turn it on, put ANTHROPIC API KEY in .env. It uses claude opus 5 5 and has no fallback model if Claude refuses a request.",
+      "heading": false
+    },
+    {
+      "text": "Import uses LeetCode's difficulty: \"Design Hash Table\" comes in as Easy, not the Medium (37.5%) you recorded from NeetCode. You can edit it in the Log.",
+      "heading": false
+    },
+    {
+      "text": "Undated rows: LRU Cache and Reverse LinkedList get the date of the row above them (5 Oct), so they'll show as overdue redos.",
+      "heading": false
+    },
+    {
+      "text": "Self-merge was blocked: auto mode wouldn't let me merge PRs, so you'll need to merge each one.",
+      "heading": false
+    },
+    {
+      "text": "After you merge #4 to 6:",
+      "heading": false
+    },
+    {
+      "text": "Export the sheet (File, Download, .xlsx) to tracker.xlsx.",
+      "heading": false
+    },
+    {
+      "text": "Tell me and I'll run npm run install agent and npm run import, or run them yourself.",
+      "heading": false
+    },
+    {
+      "text": "Open localhost port 4747 in Chrome, then menu, Cast, save and share, Install page as app. That gives it its own window and Dock icon.",
+      "heading": false
+    },
+    {
+      "text": "The README update covering the import command will come in a small follow-up PR once these are merged.",
+      "heading": false
+    }
+  ]
+}

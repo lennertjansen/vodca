@@ -1,0 +1,16 @@
+{
+  "blocks": [
+    {
+      "text": "parse Http Request now calls HTTP Server.listen once.",
+      "heading": false
+    },
+    {
+      "text": "Set MAX ITEM CHARS and rate steps, then run npm run install agent.",
+      "heading": false
+    },
+    {
+      "text": "The init file and origin main are unchanged, and claude opus 5 5 stays the default.",
+      "heading": false
+    }
+  ]
+}

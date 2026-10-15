@@ -1,0 +1,20 @@
+{
+  "blocks": [
+    {
+      "text": "To get the notebook running:",
+      "heading": false
+    },
+    {
+      "text": "Close the dialog with Cancel. Don't click Install, because that adds pip.",
+      "heading": false
+    },
+    {
+      "text": "Reload the window (Cmd+Shift+P, then \"Developer: Reload Window\") so VS Code notices the new package.",
+      "heading": false
+    },
+    {
+      "text": "Pick .venv (Python 3.13.14) as the kernel and run a cell.",
+      "heading": false
+    }
+  ]
+}

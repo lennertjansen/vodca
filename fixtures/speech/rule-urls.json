@@ -1,0 +1,16 @@
+{
+  "blocks": [
+    {
+      "text": "Open localhost port 4747 in Chrome, or example.com.",
+      "heading": false
+    },
+    {
+      "text": "The PR is up. See example.com and the docs.",
+      "heading": false
+    },
+    {
+      "text": "The endpoint is api.elevenlabs.io.",
+      "heading": false
+    }
+  ]
+}

@@ -1,0 +1,23 @@
+{
+  "options": {
+    "profile": "expand"
+  },
+  "blocks": [
+    {
+      "text": "The hook starts in nine milliseconds, playback buffers eighty milliseconds, and one thousand two hundred fifty requests cost forty dollars.",
+      "heading": false
+    },
+    {
+      "text": "That is thirty-seven point five percent of the second tier, roughly forty thousand characters at one point five times speed and twenty-four kilohertz.",
+      "heading": false
+    },
+    {
+      "text": "Dates like 2026-10-15, times like 7:00, versions like v4 and 1.2.3, and refs like #12 stay as written.",
+      "heading": false
+    },
+    {
+      "text": "One request took 1 s and used one megabyte.",
+      "heading": false
+    }
+  ]
+}

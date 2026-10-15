@@ -1,0 +1,20 @@
+{
+  "blocks": [
+    {
+      "text": "The flow is hook to spool to daemon, and a cache hit gives zero requests.",
+      "heading": false
+    },
+    {
+      "text": "Run pnpm check and pnpm test or skip it with true or false.",
+      "heading": false
+    },
+    {
+      "text": "It took about 300 ms, about 2 s at worst, at least 3 retries and at most 5 rows. PRs #1 to 6 are merged.",
+      "heading": false
+    },
+    {
+      "text": "Press control option command S to speak and command shift return to save and continue.",
+      "heading": false
+    }
+  ]
+}

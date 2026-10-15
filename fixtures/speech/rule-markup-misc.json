@@ -1,0 +1,24 @@
+{
+  "blocks": [
+    {
+      "text": "Done 🎉 with emphasis, underscores and strike.",
+      "heading": false
+    },
+    {
+      "text": "Escaped *stars* and AT&T stay readable. Inline html drops.",
+      "heading": false
+    },
+    {
+      "text": "Quoted",
+      "heading": false
+    },
+    {
+      "text": "and nested.",
+      "heading": false
+    },
+    {
+      "text": "A footnote reference.",
+      "heading": false
+    }
+  ]
+}

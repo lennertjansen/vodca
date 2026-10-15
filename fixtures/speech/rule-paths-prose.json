@@ -1,0 +1,20 @@
+{
+  "blocks": [
+    {
+      "text": "I moved old-app to old-app and left shared alone.",
+      "heading": false
+    },
+    {
+      "text": "The handler lives in server.ts, and the test in server.test.ts.",
+      "heading": false
+    },
+    {
+      "text": "These are not paths: and/or, TCP/IP, 10/15/2026, 1/2, input/output.",
+      "heading": false
+    },
+    {
+      "text": "Logs go to vodca now.",
+      "heading": false
+    }
+  ]
+}

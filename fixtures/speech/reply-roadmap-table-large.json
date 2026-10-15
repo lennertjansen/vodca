@@ -1,0 +1,32 @@
+{
+  "blocks": [
+    {
+      "text": "Next is closing out M3. After that, the roadmap runs M4 through M8 in order.",
+      "heading": false
+    },
+    {
+      "text": "Table with 8 rows, skipped.",
+      "heading": false
+    },
+    {
+      "text": "To close M3, I need your hands-on hotkey test: control option command S in Ghostty and in Zed's agent panel, plus the playback chords. Then I open the PR, Codex reviews it, and you rule on the findings. Your test also settles the default chords, which have been pinned until now.",
+      "heading": false
+    },
+    {
+      "text": "Two decisions are still pinned for later:",
+      "heading": false
+    },
+    {
+      "text": "M7 player UI: SwiftUI, or a web view with a TypeScript UI. Decide after M3.",
+      "heading": false
+    },
+    {
+      "text": "Speed quality above 1.25x: tuning the stretcher for speech, or using Flash's model-side speed. Parked until there's a reason.",
+      "heading": false
+    },
+    {
+      "text": "Unless you want to reorder, I'd go straight to M4 after M3. Rendering quality is what you'll notice on every reply, and it doesn't depend on anything else.",
+      "heading": false
+    }
+  ]
+}

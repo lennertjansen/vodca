@@ -1,0 +1,36 @@
+{
+  "blocks": [
+    {
+      "text": "The rename is finished and HabitLog is running at localhost port 4747 with all 19 of your attempts.",
+      "heading": false
+    },
+    {
+      "text": "Folder: the project now lives in habitlog, on main with #9 pulled in.",
+      "heading": false
+    },
+    {
+      "text": "Background services: the old ai.habittracker.* ones are gone. ai.habitlog.server is running and ai.habitlog.notify is scheduled for 07:00.",
+      "heading": false
+    },
+    {
+      "text": "Data and logs: moved to habitlog and habitlog.",
+      "heading": false
+    },
+    {
+      "text": "7:00 reminder: I did a test run that prints the message without sending it, and it still lists your 4 due redos.",
+      "heading": false
+    },
+    {
+      "text": "My notes for this project: I copied them over to the new folder, so future sessions there still have them.",
+      "heading": false
+    },
+    {
+      "text": "To get the app in your Dock, open localhost port 4747 in Chrome, then menu, Cast, save and share, Install HabitLog...",
+      "heading": false
+    },
+    {
+      "text": "Start future Claude sessions in habitlog.",
+      "heading": false
+    }
+  ]
+}

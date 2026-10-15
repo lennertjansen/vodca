@@ -1,0 +1,20 @@
+{
+  "blocks": [
+    {
+      "text": "I set ANTHROPIC API KEY=redacted key in your shell.",
+      "heading": false
+    },
+    {
+      "text": "The GitHub token redacted key still works, and so does redacted key for AWS.",
+      "heading": false
+    },
+    {
+      "text": "The session cookie was redacted key, and the ElevenLabs key is redacted key.",
+      "heading": false
+    },
+    {
+      "text": "None of these are keys: sk-learn, task-runner, ghp_short, AKIA123.",
+      "heading": false
+    }
+  ]
+}

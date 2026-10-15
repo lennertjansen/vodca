@@ -1,0 +1,40 @@
+{
+  "blocks": [
+    {
+      "text": "I couldn't find why the install option is missing. The app looks fine from my side:",
+      "heading": false
+    },
+    {
+      "text": "It loads in Chrome with the name HabitLog.",
+      "heading": false
+    },
+    {
+      "text": "The install details it gives Chrome (the web app manifest) are valid.",
+      "heading": false
+    },
+    {
+      "text": "It isn't already installed in any of your Chrome profiles.",
+      "heading": false
+    },
+    {
+      "text": "The most likely cause is that your tab still has the old habit-tracker page cached. Try this:",
+      "heading": false
+    },
+    {
+      "text": "On the localhost port 4747 tab, press command shift R to hard reload.",
+      "heading": false
+    },
+    {
+      "text": "Open menu, Cast, save and share again. It should now say Install HabitLog...",
+      "heading": false
+    },
+    {
+      "text": "If it doesn't, use Create shortcut... in the same menu and tick Open as window. That gives you the same thing: its own window and Dock icon.",
+      "heading": false
+    },
+    {
+      "text": "If neither option shows up, send me a screenshot of that menu. Your Chrome profile is managed by example.com, and a work policy might be blocking app installs.",
+      "heading": false
+    }
+  ]
+}

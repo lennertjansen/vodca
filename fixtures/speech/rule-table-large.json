@@ -1,0 +1,16 @@
+{
+  "blocks": [
+    {
+      "text": "Here is the full list:",
+      "heading": false
+    },
+    {
+      "text": "Table with 7 rows, skipped.",
+      "heading": false
+    },
+    {
+      "text": "The first three are merged.",
+      "heading": false
+    }
+  ]
+}

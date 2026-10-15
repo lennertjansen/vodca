@@ -1,0 +1,64 @@
+{
+  "blocks": [
+    {
+      "text": "I created writeup.md at the repo root. It isn't committed yet.",
+      "heading": false
+    },
+    {
+      "text": "What's in it: a section for each of the 21 problems that asks for a written answer, grouped by handout section, with (a)/(b)/... slots. Each slot has an HTML comment saying what kind of answer is expected (one sentence, an expression, a learning curve, etc.). The comments don't show up when you convert to PDF.",
+      "heading": false
+    },
+    {
+      "text": "What's left out: problems graded only by tests (linear, rope, adamw, etc.). Those don't need writeup entries.",
+      "heading": false
+    },
+    {
+      "text": "Header: the title and author block at the top lets pandoc writeup.md -o writeup.pdf produce a proper title.",
+      "heading": false
+    },
+    {
+      "text": "Plots: Section 7 needs learning curves, so add a figures folder when you get there and embed them with ![](lr sweep.png).",
+      "heading": false
+    },
+    {
+      "text": "I got the problem list by extracting the PDF text with pypdf. Poppler isn't actually installed (brew list poppler finds nothing), so the earlier install may have failed.",
+      "heading": false
+    },
+    {
+      "text": "On notebooks: using play.ipynb is fine and common in research engineering, as long as you keep it in its role:",
+      "heading": false
+    },
+    {
+      "text": "Good for: poking at behaviour (chr(0), UTF-8 edge cases), checking shapes on toy inputs, looking at a trained tokenizer's vocab, plotting.",
+      "heading": false
+    },
+    {
+      "text": "The risks: hidden state from cells run out of order, and implementation code that never leaves the notebook. Results that depend on hidden state aren't reproducible.",
+      "heading": false
+    },
+    {
+      "text": "A workable split:",
+      "heading": false
+    },
+    {
+      "text": "Real implementations go in cs336 basics, and the tests are the measure of correctness.",
+      "heading": false
+    },
+    {
+      "text": "The notebook imports from cs336 basics and only explores. Put %load ext autoreload and %autoreload 2 at the top so your edits to the package show up without restarting the kernel.",
+      "heading": false
+    },
+    {
+      "text": "Anything that produces a number for the writeup (timings, compression ratios, training runs) should end up as a script you can re-run from scratch.",
+      "heading": false
+    },
+    {
+      "text": "Restart the kernel and \"Run All\" now and then to catch hidden-state bugs.",
+      "heading": false
+    },
+    {
+      "text": "The handout's experiment logging requirement (experiment log) points the same way: runs should come from scripts and logs, not notebook cells.",
+      "heading": false
+    }
+  ]
+}
