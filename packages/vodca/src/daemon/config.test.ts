@@ -32,6 +32,23 @@ test("partial file overrides, unknown keys warn, invalid values fall back", () =
   }
 });
 
+test("hotkey and speed defaults, overrides keep the other defaults", () => {
+  const d = loadConfig("/nonexistent/config.toml").config;
+  assert.equal(d.hotkeys.speak_selection, "ctrl+alt+cmd+s");
+  assert.deepEqual(d.playback.rate_steps, [1, 1.1, 1.25, 1.4]);
+  const dir = mkdtempSync(join(tmpdir(), "vodca-cfg-"));
+  try {
+    const p = join(dir, "config.toml");
+    writeFileSync(p, '[hotkeys]\nspeak_selection = "ctrl+shift+s"\nstop = ""\n');
+    const c = loadConfig(p).config;
+    assert.equal(c.hotkeys.speak_selection, "ctrl+shift+s");
+    assert.equal(c.hotkeys.stop, "");
+    assert.equal(c.hotkeys.toggle, "ctrl+alt+cmd+p");
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
+});
+
 test("enabling capture flags that are not implemented yet warns", () => {
   const dir = mkdtempSync(join(tmpdir(), "vodca-cfg-"));
   try {

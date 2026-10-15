@@ -3,6 +3,64 @@
   "$id": "https://vodca.dev/protocol.schema.json",
   "title": "vodca protocol v1",
   "$defs": {
+    "HelperReport": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "string"
+        },
+        "accessibility": {
+          "type": "boolean"
+        },
+        "hotkeys": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "speak_selection",
+                  "read_latest",
+                  "toggle",
+                  "stop",
+                  "back",
+                  "forward",
+                  "faster",
+                  "slower"
+                ]
+              },
+              "chord": {
+                "type": "string"
+              },
+              "ok": {
+                "type": "boolean"
+              },
+              "error": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "action",
+              "chord",
+              "ok",
+              "error"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "version",
+        "accessibility",
+        "hotkeys"
+      ],
+      "additionalProperties": false
+    },
     "Script": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
@@ -753,6 +811,70 @@
           ],
           "additionalProperties": false
         },
+        "helper": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "version": {
+                  "type": "string"
+                },
+                "accessibility": {
+                  "type": "boolean"
+                },
+                "hotkeys": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "speak_selection",
+                          "read_latest",
+                          "toggle",
+                          "stop",
+                          "back",
+                          "forward",
+                          "faster",
+                          "slower"
+                        ]
+                      },
+                      "chord": {
+                        "type": "string"
+                      },
+                      "ok": {
+                        "type": "boolean"
+                      },
+                      "error": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "action",
+                      "chord",
+                      "ok",
+                      "error"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": [
+                "version",
+                "accessibility",
+                "hotkeys"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "latest_item_id": {
           "type": [
             "string",
@@ -792,6 +914,7 @@
         "revision",
         "playback",
         "sink",
+        "helper",
         "latest_item_id",
         "usage"
       ],
@@ -992,6 +1115,70 @@
               ],
               "additionalProperties": false
             },
+            "helper": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "version": {
+                      "type": "string"
+                    },
+                    "accessibility": {
+                      "type": "boolean"
+                    },
+                    "hotkeys": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "action": {
+                            "type": "string",
+                            "enum": [
+                              "speak_selection",
+                              "read_latest",
+                              "toggle",
+                              "stop",
+                              "back",
+                              "forward",
+                              "faster",
+                              "slower"
+                            ]
+                          },
+                          "chord": {
+                            "type": "string"
+                          },
+                          "ok": {
+                            "type": "boolean"
+                          },
+                          "error": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "action",
+                          "chord",
+                          "ok",
+                          "error"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "version",
+                    "accessibility",
+                    "hotkeys"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
             "latest_item_id": {
               "type": [
                 "string",
@@ -1031,6 +1218,7 @@
             "revision",
             "playback",
             "sink",
+            "helper",
             "latest_item_id",
             "usage"
           ],
@@ -1256,6 +1444,70 @@
           ],
           "additionalProperties": false
         },
+        "helper": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "version": {
+                  "type": "string"
+                },
+                "accessibility": {
+                  "type": "boolean"
+                },
+                "hotkeys": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "speak_selection",
+                          "read_latest",
+                          "toggle",
+                          "stop",
+                          "back",
+                          "forward",
+                          "faster",
+                          "slower"
+                        ]
+                      },
+                      "chord": {
+                        "type": "string"
+                      },
+                      "ok": {
+                        "type": "boolean"
+                      },
+                      "error": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "action",
+                      "chord",
+                      "ok",
+                      "error"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": [
+                "version",
+                "accessibility",
+                "hotkeys"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "latest_item_id": {
           "type": [
             "string",
@@ -1295,6 +1547,7 @@
         "revision",
         "playback",
         "sink",
+        "helper",
         "latest_item_id",
         "usage"
       ],
@@ -1788,6 +2041,376 @@
       ],
       "additionalProperties": false
     },
+    "read_latest.params": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "read_latest.result": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "item_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "item_id"
+      ],
+      "additionalProperties": false
+    },
+    "rate.step.params": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "direction": {
+          "anyOf": [
+            {
+              "type": "number",
+              "const": 1
+            },
+            {
+              "type": "number",
+              "const": -1
+            }
+          ]
+        }
+      },
+      "required": [
+        "direction"
+      ],
+      "additionalProperties": false
+    },
+    "rate.step.result": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "revision": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "playback": {
+          "type": "object",
+          "properties": {
+            "status": {
+              "type": "string",
+              "enum": [
+                "idle",
+                "loading",
+                "playing",
+                "paused",
+                "ended",
+                "error"
+              ]
+            },
+            "item_id": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "segment": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            "offset_cp": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            "frame": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            "rate": {
+              "type": "number"
+            },
+            "paused_reason": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "user",
+                    "device",
+                    "sleep",
+                    "underrun"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "error": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "status",
+            "item_id",
+            "segment",
+            "offset_cp",
+            "frame",
+            "rate",
+            "paused_reason",
+            "error"
+          ],
+          "additionalProperties": false
+        },
+        "sink": {
+          "type": "object",
+          "properties": {
+            "connected": {
+              "type": "boolean"
+            },
+            "client": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "connected",
+            "client"
+          ],
+          "additionalProperties": false
+        },
+        "helper": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "version": {
+                  "type": "string"
+                },
+                "accessibility": {
+                  "type": "boolean"
+                },
+                "hotkeys": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "speak_selection",
+                          "read_latest",
+                          "toggle",
+                          "stop",
+                          "back",
+                          "forward",
+                          "faster",
+                          "slower"
+                        ]
+                      },
+                      "chord": {
+                        "type": "string"
+                      },
+                      "ok": {
+                        "type": "boolean"
+                      },
+                      "error": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "action",
+                      "chord",
+                      "ok",
+                      "error"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": [
+                "version",
+                "accessibility",
+                "hotkeys"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "latest_item_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "usage": {
+          "type": "object",
+          "properties": {
+            "chars_today": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            "chars_month": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            "credits_today": {
+              "type": "number"
+            },
+            "credits_month": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "chars_today",
+            "chars_month",
+            "credits_today",
+            "credits_month"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "revision",
+        "playback",
+        "sink",
+        "helper",
+        "latest_item_id",
+        "usage"
+      ],
+      "additionalProperties": false
+    },
+    "hotkeys.get.params": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "hotkeys.get.result": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "hotkeys": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "skip_seconds": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        }
+      },
+      "required": [
+        "hotkeys",
+        "skip_seconds"
+      ],
+      "additionalProperties": false
+    },
+    "helper.report.params": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "string"
+        },
+        "accessibility": {
+          "type": "boolean"
+        },
+        "hotkeys": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "speak_selection",
+                  "read_latest",
+                  "toggle",
+                  "stop",
+                  "back",
+                  "forward",
+                  "faster",
+                  "slower"
+                ]
+              },
+              "chord": {
+                "type": "string"
+              },
+              "ok": {
+                "type": "boolean"
+              },
+              "error": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "action",
+              "chord",
+              "ok",
+              "error"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "version",
+        "accessibility",
+        "hotkeys"
+      ],
+      "additionalProperties": false
+    },
+    "helper.report.result": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean",
+          "const": true
+        }
+      },
+      "required": [
+        "ok"
+      ],
+      "additionalProperties": false
+    },
     "pause.params": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
@@ -1912,6 +2535,70 @@
           ],
           "additionalProperties": false
         },
+        "helper": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "version": {
+                  "type": "string"
+                },
+                "accessibility": {
+                  "type": "boolean"
+                },
+                "hotkeys": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "speak_selection",
+                          "read_latest",
+                          "toggle",
+                          "stop",
+                          "back",
+                          "forward",
+                          "faster",
+                          "slower"
+                        ]
+                      },
+                      "chord": {
+                        "type": "string"
+                      },
+                      "ok": {
+                        "type": "boolean"
+                      },
+                      "error": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "action",
+                      "chord",
+                      "ok",
+                      "error"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": [
+                "version",
+                "accessibility",
+                "hotkeys"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "latest_item_id": {
           "type": [
             "string",
@@ -1951,6 +2638,7 @@
         "revision",
         "playback",
         "sink",
+        "helper",
         "latest_item_id",
         "usage"
       ],
@@ -2080,6 +2768,70 @@
           ],
           "additionalProperties": false
         },
+        "helper": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "version": {
+                  "type": "string"
+                },
+                "accessibility": {
+                  "type": "boolean"
+                },
+                "hotkeys": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "speak_selection",
+                          "read_latest",
+                          "toggle",
+                          "stop",
+                          "back",
+                          "forward",
+                          "faster",
+                          "slower"
+                        ]
+                      },
+                      "chord": {
+                        "type": "string"
+                      },
+                      "ok": {
+                        "type": "boolean"
+                      },
+                      "error": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "action",
+                      "chord",
+                      "ok",
+                      "error"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": [
+                "version",
+                "accessibility",
+                "hotkeys"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "latest_item_id": {
           "type": [
             "string",
@@ -2119,6 +2871,7 @@
         "revision",
         "playback",
         "sink",
+        "helper",
         "latest_item_id",
         "usage"
       ],
@@ -2248,6 +3001,70 @@
           ],
           "additionalProperties": false
         },
+        "helper": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "version": {
+                  "type": "string"
+                },
+                "accessibility": {
+                  "type": "boolean"
+                },
+                "hotkeys": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "speak_selection",
+                          "read_latest",
+                          "toggle",
+                          "stop",
+                          "back",
+                          "forward",
+                          "faster",
+                          "slower"
+                        ]
+                      },
+                      "chord": {
+                        "type": "string"
+                      },
+                      "ok": {
+                        "type": "boolean"
+                      },
+                      "error": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "action",
+                      "chord",
+                      "ok",
+                      "error"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": [
+                "version",
+                "accessibility",
+                "hotkeys"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "latest_item_id": {
           "type": [
             "string",
@@ -2287,6 +3104,7 @@
         "revision",
         "playback",
         "sink",
+        "helper",
         "latest_item_id",
         "usage"
       ],
@@ -2416,6 +3234,70 @@
           ],
           "additionalProperties": false
         },
+        "helper": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "version": {
+                  "type": "string"
+                },
+                "accessibility": {
+                  "type": "boolean"
+                },
+                "hotkeys": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "speak_selection",
+                          "read_latest",
+                          "toggle",
+                          "stop",
+                          "back",
+                          "forward",
+                          "faster",
+                          "slower"
+                        ]
+                      },
+                      "chord": {
+                        "type": "string"
+                      },
+                      "ok": {
+                        "type": "boolean"
+                      },
+                      "error": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "action",
+                      "chord",
+                      "ok",
+                      "error"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": [
+                "version",
+                "accessibility",
+                "hotkeys"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "latest_item_id": {
           "type": [
             "string",
@@ -2455,6 +3337,7 @@
         "revision",
         "playback",
         "sink",
+        "helper",
         "latest_item_id",
         "usage"
       ],
@@ -2634,6 +3517,70 @@
           ],
           "additionalProperties": false
         },
+        "helper": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "version": {
+                  "type": "string"
+                },
+                "accessibility": {
+                  "type": "boolean"
+                },
+                "hotkeys": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "speak_selection",
+                          "read_latest",
+                          "toggle",
+                          "stop",
+                          "back",
+                          "forward",
+                          "faster",
+                          "slower"
+                        ]
+                      },
+                      "chord": {
+                        "type": "string"
+                      },
+                      "ok": {
+                        "type": "boolean"
+                      },
+                      "error": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "action",
+                      "chord",
+                      "ok",
+                      "error"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": [
+                "version",
+                "accessibility",
+                "hotkeys"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "latest_item_id": {
           "type": [
             "string",
@@ -2676,6 +3623,7 @@
         "revision",
         "playback",
         "sink",
+        "helper",
         "latest_item_id",
         "usage",
         "approximate"
@@ -2815,6 +3763,70 @@
           ],
           "additionalProperties": false
         },
+        "helper": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "version": {
+                  "type": "string"
+                },
+                "accessibility": {
+                  "type": "boolean"
+                },
+                "hotkeys": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "speak_selection",
+                          "read_latest",
+                          "toggle",
+                          "stop",
+                          "back",
+                          "forward",
+                          "faster",
+                          "slower"
+                        ]
+                      },
+                      "chord": {
+                        "type": "string"
+                      },
+                      "ok": {
+                        "type": "boolean"
+                      },
+                      "error": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "action",
+                      "chord",
+                      "ok",
+                      "error"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": [
+                "version",
+                "accessibility",
+                "hotkeys"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "latest_item_id": {
           "type": [
             "string",
@@ -2854,6 +3866,7 @@
         "revision",
         "playback",
         "sink",
+        "helper",
         "latest_item_id",
         "usage"
       ],

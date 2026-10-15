@@ -111,10 +111,39 @@ export const PlaybackSchema = z.object({
 });
 export type Playback = z.infer<typeof PlaybackSchema>;
 
+/** Actions a hotkey can trigger. The helper maps each to an RPC. */
+export const HotkeyActionSchema = z.enum([
+  "speak_selection",
+  "read_latest",
+  "toggle",
+  "stop",
+  "back",
+  "forward",
+  "faster",
+  "slower",
+]);
+export type HotkeyAction = z.infer<typeof HotkeyActionSchema>;
+
+export const HotkeyStatusSchema = z.object({
+  action: HotkeyActionSchema,
+  chord: z.string(),
+  ok: z.boolean(),
+  error: z.string().nullable(),
+});
+
+/** What the helper reports about itself after registering hotkeys and checking permissions. */
+export const HelperReportSchema = z.object({
+  version: z.string(),
+  accessibility: z.boolean(),
+  hotkeys: z.array(HotkeyStatusSchema),
+});
+export type HelperReport = z.infer<typeof HelperReportSchema>;
+
 export const StateSchema = z.object({
   revision: z.number().int(),
   playback: PlaybackSchema,
   sink: z.object({ connected: z.boolean(), client: z.string().nullable() }),
+  helper: HelperReportSchema.nullable(),
   latest_item_id: z.string().nullable(),
   usage: z.object({
     chars_today: z.number().int(),
@@ -203,6 +232,7 @@ export const MessageSchema = z.union([RequestSchema, NotificationSchema, Respons
 export type Message = z.infer<typeof MessageSchema>;
 
 export const schemas = {
+  HelperReport: HelperReportSchema,
   Script: ScriptSchema,
   ItemWithScript: ItemWithScriptSchema,
   Envelope: EnvelopeSchema,

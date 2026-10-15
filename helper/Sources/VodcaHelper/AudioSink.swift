@@ -42,7 +42,8 @@ final class AudioSink {
     private var positionTimer: DispatchSourceTimer?
     private var observers: [(NotificationCenter, NSObjectProtocol)] = []
 
-    static let startBufferSeconds = 0.2
+    /// The provider streams several times faster than playback (S1), so a small start buffer is enough.
+    static let startBufferSeconds = 0.08
     static let underrunSeconds = 0.05
 
     init(streamId: String, sampleRate: Int, queue: DispatchQueue) {

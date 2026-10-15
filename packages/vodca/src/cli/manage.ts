@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
+import type { HelperReport } from "vodca-client";
 import { elevenLabsKey } from "../platform/keychain.ts";
 import {
   agentStatus,
@@ -154,6 +155,7 @@ export function doctorChecks(
   paths: Paths,
   daemonReachable: boolean,
   sinkConnected: boolean,
+  helper: HelperReport | null = null,
 ): DoctorCheck[] {
   const checks: DoctorCheck[] = [];
   const d = agentStatus(DAEMON_LABEL);
@@ -192,6 +194,23 @@ export function doctorChecks(
     ok: sinkConnected,
     detail: sinkConnected ? "helper connected" : "no sink connected",
   });
+  if (helper) {
+    checks.push({
+      name: "accessibility",
+      ok: helper.accessibility,
+      detail: helper.accessibility
+        ? "granted to vodca-helper"
+        : "not granted: System Settings > Privacy & Security > Accessibility > vodca-helper",
+    });
+    for (const h of helper.hotkeys) {
+      if (!h.chord) continue;
+      checks.push({
+        name: `hotkey ${h.action}`,
+        ok: h.ok,
+        detail: h.ok ? h.chord : `${h.chord}: ${h.error ?? "failed"}`,
+      });
+    }
+  }
   const key = elevenLabsKey();
   checks.push({
     name: "elevenlabs key",

@@ -390,6 +390,31 @@ test("speed change refeeds from the sink's exact frame and sticks for the next i
   );
 });
 
+test("speed steps up and down through the list and sticks across items", async () => {
+  const { ctl, sink, state } = setup();
+  const steps = [1, 1.1, 1.25, 1.4];
+  await ctl.play(item("First item."));
+  await settle();
+  assert.equal(await ctl.step(1, steps), 1.1);
+  assert.equal(await ctl.step(1, steps), 1.25);
+  assert.equal(await ctl.step(1, steps), 1.4);
+  assert.equal(await ctl.step(1, steps), 1.4, "clamped at the top");
+  assert.equal(await ctl.step(-1, steps), 1.25);
+  await ctl.play(item("Second item.", "01SECOND"));
+  await settle();
+  const s = ctl.current();
+  assert.ok(s);
+  assert.ok(sink.calls.includes(`rate ${s.id} 1.25`), "new stream starts at the chosen speed");
+  assert.equal(state.get().playback.rate, 1.25);
+  await ctl.stop();
+  assert.equal(state.get().playback.rate, 1.25, "idle state keeps the speed");
+  await ctl.rate(1.5);
+  assert.equal(await ctl.step(1, steps), 1.5, "above the list, up is a no-op");
+  assert.equal(await ctl.step(-1, steps), 1.4);
+  await ctl.rate(0.8);
+  assert.equal(await ctl.step(-1, steps), 0.8, "below the list, down is a no-op");
+});
+
 test("budget: concurrent segments share one reservation pool, never both admitted", async () => {
   const t = setup({ budget: 640 });
   await t.play(item(distinct(60)));
@@ -465,4 +490,24 @@ test("shutdown during a retry backoff starts no further request", async () => {
   await t.synth.shutdown();
   await new Promise((r) => setTimeout(r, 400));
   assert.equal(provider.requests.length, 1);
+});
+
+test("stepping down from 1.1 reaches 1 even when the sink reports speed as a 32-bit float", async () => {
+  const t = setup();
+  await t.play(item(distinct(10)));
+  await until(() => (t.sink.streams.get(streamId(t))?.queuedEnd ?? 0) > 0);
+  await t.ctl.step(1, [1, 1.1, 1.25, 1.4]);
+  assert.equal(t.state.get().playback.rate, 1.1);
+  // The helper reports positions with its Float speed.
+  const s = t.ctl.current();
+  assert.ok(s);
+  await until(() => s.ranges.length > 0);
+  t.sink.emit("position", {
+    streamId: s.id,
+    frame: s.feedStart + 10,
+    rate: Math.fround(1.1),
+    at: Date.now(),
+  });
+  assert.equal(t.state.get().playback.rate, 1.1, "positions never overwrite the chosen speed");
+  assert.equal(await t.ctl.step(-1, [1, 1.1, 1.25, 1.4]), 1);
 });

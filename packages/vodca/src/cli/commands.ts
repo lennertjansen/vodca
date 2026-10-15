@@ -21,6 +21,7 @@ const USAGE = `usage:
   vodca hook <agent>            spool a hook payload from stdin
   vodca say [text]  (pour)      speak text from the argument or stdin
   vodca play [id|latest]        play an inbox item
+  vodca read                    read the latest agent reply from the start
   vodca pause | resume | toggle | stop
   vodca seek <+s|-s|seg:N>       rewind or forward by seconds, or jump to a segment
   vodca rate <0.75..2.0>
@@ -70,14 +71,16 @@ export async function main(argv: string[]): Promise<number> {
     case "doctor": {
       let reachable = false;
       let sinkConnected = false;
+      let helper: State["helper"] = null;
       try {
         const c = await connect(paths.socket, { client: "cli", version: VERSION, timeoutMs: 1000 });
         reachable = true;
         sinkConnected = c.hello.state.sink.connected;
+        helper = c.hello.state.helper;
         c.close();
       } catch {}
-      const checks = doctorChecks(paths, reachable, sinkConnected);
-      for (const c of checks) out(`${c.ok ? "ok  " : "FAIL"}  ${c.name.padEnd(18)} ${c.detail}`);
+      const checks = doctorChecks(paths, reachable, sinkConnected, helper);
+      for (const c of checks) out(`${c.ok ? "ok  " : "FAIL"}  ${c.name.padEnd(24)} ${c.detail}`);
       return checks.every((c) => c.ok) ? 0 : 1;
     }
     case "status": {
@@ -106,6 +109,15 @@ export async function main(argv: string[]): Promise<number> {
       const c = await client();
       if (!c) return 1;
       const r = await rpc(c, "play", { item: rest[0] ?? "latest" });
+      c.close();
+      if (!r.ok) return 1;
+      out(`playing ${(r.value as { item_id: string }).item_id}`);
+      return 0;
+    }
+    case "read": {
+      const c = await client();
+      if (!c) return 1;
+      const r = await rpc(c, "read_latest");
       c.close();
       if (!r.ok) return 1;
       out(`playing ${(r.value as { item_id: string }).item_id}`);

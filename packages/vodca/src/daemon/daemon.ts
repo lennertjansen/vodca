@@ -1,5 +1,11 @@
 import { createHash } from "node:crypto";
-import { type Anchor, ErrorCode, type Item, type ItemSummary } from "vodca-client";
+import {
+  type Anchor,
+  ErrorCode,
+  HelperReportSchema,
+  type Item,
+  type ItemSummary,
+} from "vodca-client";
 import { ensureDir } from "../platform/fs.ts";
 import { elevenLabsKey } from "../platform/keychain.ts";
 import { acquireLock } from "../platform/lock.ts";
@@ -60,6 +66,7 @@ export class Daemon {
   private provider: TtsProvider | null = null;
   private sink: RemoteSink | null = null;
   private sinkConn: Connection | null = null;
+  private helperConn: Connection | null = null;
   private readonly releaseLock: () => void;
   private readonly maintenanceIntervalMs: number;
   private maintenance: NodeJS.Timeout | null = null;
@@ -203,7 +210,7 @@ export class Daemon {
         from = { segment, text_cp, offset_cp: offsetCp === null ? seg.src_start : item_cp };
       } else {
         // Spec 06: no explicit position resumes from the anchor when it belongs to this item.
-        from = this.playback.anchorFor(item.id) ?? undefined;
+        from = this.resumePoint(item);
       }
       await this.startPlayback(item, from);
       return { item_id: item.id };
@@ -248,14 +255,47 @@ export class Daemon {
       await this.playback.resume();
       return this.state.get();
     });
+    // Play/pause: never interrupts. With nothing playing or paused, the latest agent reply,
+    // resuming where it was left.
     s.on("toggle", async () => {
       const r = await this.playback.toggle();
       if (r === "none") {
-        const latest = this.inbox.latest();
-        if (!latest) throw new RpcFault(ErrorCode.noItem, "inbox is empty");
-        await this.startPlayback(latest, this.playback.anchorFor(latest.id) ?? undefined);
+        const reply = this.inbox.latestReply();
+        if (!reply) throw new RpcFault(ErrorCode.noItem, "no agent reply yet");
+        await this.startPlayback(reply, this.resumePoint(reply));
       }
       return this.state.get();
+    });
+    // Read latest reply: always the newest agent reply, from the start, replacing whatever plays.
+    s.on("read_latest", async () => {
+      const reply = this.inbox.latestReply();
+      if (!reply) throw new RpcFault(ErrorCode.noItem, "no agent reply yet");
+      await this.startPlayback(reply);
+      return { item_id: reply.id };
+    });
+    s.on("rate.step", async (p) => {
+      const direction = num(p, "direction");
+      if (direction !== 1 && direction !== -1)
+        throw new RpcFault(ErrorCode.invalidParams, "direction must be 1 or -1");
+      await this.playback.step(direction, this.config.playback.rate_steps);
+      return this.state.get();
+    });
+    s.on("hotkeys.get", () => ({
+      hotkeys: this.config.hotkeys,
+      skip_seconds: this.config.playback.skip_seconds,
+    }));
+    s.on("helper.report", (p, conn) => {
+      const r = HelperReportSchema.safeParse(p);
+      if (!r.success) throw new RpcFault(ErrorCode.invalidParams, "invalid helper report");
+      this.helperConn = conn;
+      this.state.update((st) => ({ ...st, helper: r.data }));
+      conn.link.once("close", () => {
+        if (this.helperConn === conn) {
+          this.helperConn = null;
+          this.state.update((st) => ({ ...st, helper: null }));
+        }
+      });
+      return { ok: true };
     });
     s.on("stop", async () => {
       await this.playback.stop();
@@ -344,11 +384,18 @@ export class Daemon {
    * Spec 08: SIGHUP re-reads config. Playback continues; the provider is rebuilt on its next request
    * so a changed key or base URL takes effect without dropping the current stream.
    */
+  /** Where an item continues: the live anchor if it is this item's, else its persisted position. */
+  private resumePoint(item: Item): Anchor | undefined {
+    return this.playback.anchorFor(item.id) ?? this.inbox.get(item.id)?.last_position ?? undefined;
+  }
+
   reload(): void {
     const loaded = loadConfig(this.paths.config);
     for (const w of loaded.warnings) this.log.warn(w);
     this.config = loaded.config;
     this.provider = null;
+    // The helper re-registers chords and re-reads skip seconds.
+    this.helperConn?.link.notify("config.changed", {});
     this.log.info("config reloaded", { config: this.paths.config });
   }
 

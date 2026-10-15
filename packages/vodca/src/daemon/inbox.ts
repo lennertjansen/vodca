@@ -101,6 +101,11 @@ export class Inbox {
     return this.items.find((i) => i.id === id);
   }
 
+  /** Newest agent reply, ignoring spoken selections and manual text. */
+  latestReply(): Item | undefined {
+    return this.items.find((i) => i.kind === "reply");
+  }
+
   latest(): Item | undefined {
     return this.items[0];
   }

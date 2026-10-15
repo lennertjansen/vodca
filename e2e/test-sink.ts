@@ -16,6 +16,8 @@ export interface TestSink {
   calls: string[];
   /** Pretend the clock advanced: report a position and, if ended and drained, the ended state. */
   advance(streamId: string, frames: number): void;
+  /** Delay every acknowledgement, like a busy helper. */
+  setDelay?: (ms: number) => void;
   close(): void;
 }
 
@@ -26,6 +28,7 @@ export async function connectTestSink(socket: string): Promise<TestSink> {
   const calls: string[] = [];
   const positions = new Map<string, number>();
   const retime = new Set<string>();
+  let delay = 0;
   client.link.on("request", (id: number | string, method: string, params: unknown) => {
     const p = params as Record<string, unknown>;
     const sid = String(p["stream_id"]);
@@ -88,7 +91,10 @@ export async function connectTestSink(socket: string): Promise<TestSink> {
       default:
         break;
     }
-    client.link.respond(id, { ok: true });
+    const reply =
+      method === "sink.rate" ? { ok: true, frame: positions.get(sid) ?? 0 } : { ok: true };
+    if (delay > 0) setTimeout(() => client.link.respond(id, reply), delay);
+    else client.link.respond(id, reply);
   });
   await client.request("sink.register", { formats: ["pcm_s16le"], sample_rates: [24000] });
   return {
@@ -103,6 +109,9 @@ export async function connectTestSink(socket: string): Promise<TestSink> {
       client.notify("sink.position", { stream_id: streamId, frame: pos, rate: 1, at: Date.now() });
       if (s.ended && pos >= s.frames)
         client.notify("sink.state", { stream_id: streamId, state: "ended" });
+    },
+    setDelay: (ms) => {
+      delay = ms;
     },
     close: () => client.close(),
   };

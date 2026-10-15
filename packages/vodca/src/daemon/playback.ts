@@ -116,6 +116,8 @@ export class PlaybackController {
     {
       const sink = this.o.sink();
       if (!sink) throw new NoSinkError();
+      // Keep the outgoing item's place before anything replaces it.
+      this.persistNow();
       await this.closeSession();
       this.bind(sink);
       const script = buildScript(item.text, { maxChars: this.o.maxItemChars() });
@@ -278,7 +280,11 @@ export class PlaybackController {
 
   /** Speed change: the sink freezes at an exact frame and the daemon refeeds from it. Sticks across items. */
   rate(value: number): Promise<void> {
-    return this.serial(async () => {
+    return this.serial(() => this.applyRate(value));
+  }
+
+  private async applyRate(value: number): Promise<void> {
+    {
       this.setPlayback({ ...this.o.state.get().playback, rate: value });
       const s = this.session;
       if (!s || s.done) return;
@@ -300,6 +306,21 @@ export class PlaybackController {
           frame: pieceFrame,
         },
       );
+    }
+  }
+
+  /** Next speed step up or down. Outside the list (set with `vodca rate`), a step never moves the wrong way. */
+  step(direction: 1 | -1, steps: number[]): Promise<number> {
+    // Read, choose and apply in one queued operation, so quick presses never compute the same step.
+    return this.serial(async () => {
+      const now = this.speed();
+      const sorted = [...new Set(steps)].sort((a, b) => a - b);
+      const next =
+        direction > 0
+          ? (sorted.find((v) => v > now + 1e-3) ?? now)
+          : (sorted.findLast((v) => v < now - 1e-3) ?? now);
+      if (next !== now) await this.applyRate(next);
+      return next;
     });
   }
 
@@ -622,14 +643,14 @@ export class PlaybackController {
       segment: range.segment,
       frame: pieceFrame,
       offset_cp: offset,
-      rate: p.rate,
+      rate: this.speed(),
     });
     this.o.onPosition?.({
       item_id: s.item.id,
       segment: range.segment,
       frame: pieceFrame,
       offset_cp: offset,
-      rate: p.rate,
+      rate: this.speed(),
       at: p.at,
     });
   }

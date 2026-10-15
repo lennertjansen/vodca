@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 
 /// Connects to the daemon, registers as the sink, dispatches sink.* requests. Reconnects forever.
@@ -8,6 +9,11 @@ final class HelperClient {
     private var connection: JsonRpcConnection?
     private var sinks: [String: AudioSink] = [:]
     private var backoff: Double = 1
+    private var hotkeys: Hotkeys?
+    private var hotkeyStatus: [Hotkeys.Status] = []
+    private var skipSeconds: Double = 10
+    private var accessibility = false
+    private var trustTimer: DispatchSourceTimer?
 
     init(paths: Paths, version: String) {
         self.paths = paths
@@ -22,7 +28,10 @@ final class HelperClient {
         let conn = JsonRpcConnection(socketPath: paths.socket, queue: queue)
         connection = conn
         conn.onRequest = { [weak self] id, method, params in self?.handle(id: id, method: method, params: params) }
-        conn.onNotification = { method, _ in Log.debug("notification", ["method": method]) }
+        conn.onNotification = { [weak self, weak conn] method, _ in
+            // Config reload in the daemon: chords and skip seconds may have changed.
+            if method == "config.changed", let self, let conn { self.loadHotkeys(conn) }
+        }
         conn.onClose = { [weak self] in
             guard let self else { return }
             Log.info("daemon connection closed, retrying", ["in_s": self.backoff])
@@ -44,6 +53,7 @@ final class HelperClient {
                         if case .failure(let e) = r { Log.error("sink.register failed", ["message": e.message]) }
                         else { Log.info("registered as sink", ["socket": self.paths.socket]) }
                     }
+                    self.loadHotkeys(conn)
                 }
             }
         }
@@ -95,6 +105,127 @@ final class HelperClient {
             sinks[sid] = nil
         }
         conn.respond(id: id, result: ["ok": true])
+    }
+
+    // MARK: hotkeys and selection
+
+    private static let actionOrder = ["speak_selection", "read_latest", "toggle", "stop", "back", "forward", "faster", "slower"]
+
+    /// Fetch chords from the daemon, register them on the main thread, report back.
+    private func loadHotkeys(_ conn: JsonRpcConnection) {
+        conn.request("hotkeys.get") { [weak self] result in
+            guard let self else { return }
+            guard case .success(let value) = result, let obj = value as? [String: Any],
+                  let map = obj["hotkeys"] as? [String: String] else {
+                Log.error("hotkeys.get failed")
+                return
+            }
+            self.skipSeconds = obj["skip_seconds"] as? Double ?? 10
+            let bindings = HelperClient.actionOrder.map { (action: $0, chord: map[$0] ?? "") }
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                if self.hotkeys == nil {
+                    self.hotkeys = Hotkeys { [weak self] action, pressed in
+                        // Selection capture waits for the chord to come up: a copy sent while ⌃⌥⌘ are
+                        // still held arrives as another chord (S4). Everything else acts on press.
+                        if action == "speak_selection" ? !pressed : pressed { self?.pressed(action) }
+                    }
+                }
+                let statuses = self.hotkeys?.register(bindings) ?? []
+                for s in statuses where !s.ok { Log.warn("hotkey not registered", ["action": s.action, "chord": s.chord, "error": s.error ?? ""]) }
+                let trusted = Selection.isTrusted(prompt: true)
+                self.queue.async {
+                    self.hotkeyStatus = statuses
+                    self.accessibility = trusted
+                    self.report()
+                    if !trusted { self.watchTrust() }
+                }
+            }
+        }
+    }
+
+    private func report() {
+        let hk: [[String: Any]] = hotkeyStatus.map {
+            ["action": $0.action, "chord": $0.chord, "ok": $0.ok, "error": $0.error as Any? ?? NSNull()]
+        }
+        connection?.request("helper.report", ["version": version, "accessibility": accessibility, "hotkeys": hk]) { r in
+            if case .failure(let e) = r { Log.warn("helper.report failed", ["message": e.message]) }
+        }
+    }
+
+    /// Accessibility can be granted while the helper runs. Re-check until it is, then report once.
+    private func watchTrust() {
+        guard trustTimer == nil else { return }
+        let t = DispatchSource.makeTimerSource(queue: queue)
+        t.schedule(deadline: .now() + 3, repeating: 3)
+        t.setEventHandler { [weak self] in
+            guard let self, Selection.isTrusted(prompt: false) else { return }
+            self.accessibility = true
+            self.trustTimer?.cancel()
+            self.trustTimer = nil
+            Log.info("accessibility granted")
+            self.report()
+        }
+        t.resume()
+        trustTimer = t
+    }
+
+    /// Main thread. Each action maps to one daemon RPC.
+    private func pressed(_ action: String) {
+        Log.debug("hotkey", ["action": action])
+        switch action {
+        case "speak_selection":
+            guard Selection.isTrusted(prompt: false) else {
+                Log.warn("speak_selection needs Accessibility; grant it in System Settings > Privacy & Security > Accessibility")
+                _ = Selection.isTrusted(prompt: true)
+                return
+            }
+            let t0 = Date()
+            Selection.capture { [weak self] result in
+                guard let self else { return }
+                guard let result else {
+                    Log.info("no selection", ["app": NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "?"])
+                    return
+                }
+                Log.info("selection captured", [
+                    "app": result.appBundleId ?? "?", "method": result.method,
+                    "chars": result.text.count, "ms": Int(Date().timeIntervalSince(t0) * 1000),
+                ])
+                var source: [String: Any] = ["kind": "selection"]
+                if let b = result.appBundleId { source["app_bundle_id"] = b }
+                self.send("speak", ["text": result.text, "source": source])
+            }
+        case "toggle": send("toggle")
+        case "read_latest": send("read_latest")
+        case "stop": send("stop")
+        case "back": send("seek", ["by_seconds": -skipSeconds])
+        case "forward": send("seek", ["by_seconds": skipSeconds])
+        case "faster": send("rate.step", ["direction": 1], onResult: Self.showRate)
+        case "slower": send("rate.step", ["direction": -1], onResult: Self.showRate)
+        default: Log.warn("unknown hotkey action", ["action": action])
+        }
+    }
+
+    private func send(_ method: String, _ params: [String: Any]? = nil, onResult: ((Any?) -> Void)? = nil) {
+        queue.async { [weak self] in
+            guard let conn = self?.connection else {
+                Log.warn("hotkey ignored, daemon not connected", ["method": method])
+                return
+            }
+            conn.request(method, params) { r in
+                switch r {
+                case .failure(let e): Log.info("hotkey rpc failed", ["method": method, "message": e.message])
+                case .success(let v): onResult?(v)
+                }
+            }
+        }
+    }
+
+    /// Speed changes show a short HUD with the new speed.
+    private static func showRate(_ state: Any?) {
+        guard let pb = (state as? [String: Any])?["playback"] as? [String: Any],
+              let rate = (pb["rate"] as? NSNumber)?.doubleValue else { return }
+        DispatchQueue.main.async { SpeedHUD.shared.show(SpeedHUD.format(rate)) }
     }
 
     private func dropAllSinks() {
