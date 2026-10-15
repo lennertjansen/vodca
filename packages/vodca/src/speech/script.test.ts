@@ -28,7 +28,7 @@ test("links, skipped code, markers and emoji keep the mapping exact for spoken t
     "## Title 🎉\n\nSee [the docs](https://x.dev) and `parse()` now.\n\n```ts\nconst a = 1;\n```\n\nDone **well** 🎉.";
   const script = buildScript(src);
   const all = script.segments.map((s) => s.text).join(" | ");
-  assert.equal(all, "Title 🎉 | See the docs and parse() now. Done well 🎉.");
+  assert.equal(all, "Title 🎉 | See the docs and parse now. Done well 🎉.");
   const srcCps = cp(src);
   for (const seg of script.segments) {
     cp(seg.text).forEach((ch, i) => {

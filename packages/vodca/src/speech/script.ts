@@ -1,5 +1,5 @@
 import { sourceOf } from "./chars.ts";
-import { renderBlocks } from "./render.ts";
+import { type RenderOptions, renderBlocks } from "./render.ts";
 import { type Segment, segment } from "./segment.ts";
 
 export interface Script {
@@ -7,13 +7,13 @@ export interface Script {
   total_chars: number;
 }
 
-export interface ScriptOptions {
+export interface ScriptOptions extends RenderOptions {
   /** Spec 05: segments starting past this many rendered code points are dropped. */
   maxChars?: number;
 }
 
 export function buildScript(source: string, opts: ScriptOptions = {}): Script {
-  let segments = segment(renderBlocks(source));
+  let segments = segment(renderBlocks(source, opts));
   if (opts.maxChars !== undefined) {
     let seen = 0;
     const kept: Segment[] = [];

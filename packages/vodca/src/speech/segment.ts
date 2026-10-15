@@ -1,4 +1,4 @@
-import { type MappedChar, type Span, toSpans, toText } from "./chars.ts";
+import { type MappedChar, origin, type Span, toSpans, toText } from "./chars.ts";
 import type { Block } from "./render.ts";
 
 export interface Segment {
@@ -70,7 +70,7 @@ export function segment(blocks: Block[], opts: SegmentOptions = {}): Segment[] {
       if (i > 0) chars.push({ ch: " ", src: -1 });
       chars.push(...p);
     });
-    const srcs = chars.map((c) => c.src).filter((s) => s >= 0);
+    const srcs = chars.map(origin).filter((s) => s >= 0);
     return {
       index,
       text: toText(chars),

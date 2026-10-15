@@ -1,10 +1,37 @@
 {
   "blocks": [
-    { "text": "What I changed", "heading": true },
-    { "text": "I moved the parser into its own module and added two tests.", "heading": false },
-    { "text": "parse() now rejects empty input", "heading": false },
-    { "text": "the CLI prints a usage line on bad arguments, see the docs", "heading": false },
-    { "text": "Note: nothing else was touched.", "heading": false },
+    {
+      "text": "What I changed",
+      "heading": true
+    },
+    {
+      "text": "I moved the parser into its own module and added two tests.",
+      "heading": false
+    },
+    {
+      "text": "parse now rejects empty input",
+      "heading": false
+    },
+    {
+      "text": "the CLI prints a usage line on bad arguments, see the docs",
+      "heading": false
+    },
+    {
+      "text": "Note: nothing else was touched.",
+      "heading": false
+    },
+    {
+      "text": "Table with 1 row.",
+      "heading": false
+    },
+    {
+      "text": "col, val.",
+      "heading": false
+    },
+    {
+      "text": "a, 1.",
+      "heading": false
+    },
     {
       "text": "Next I would wire this into the daemon. Old plan dropped. Done for now 🎉.",
       "heading": false
