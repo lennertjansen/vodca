@@ -491,3 +491,23 @@ test("shutdown during a retry backoff starts no further request", async () => {
   await new Promise((r) => setTimeout(r, 400));
   assert.equal(provider.requests.length, 1);
 });
+
+test("stepping down from 1.1 reaches 1 even when the sink reports speed as a 32-bit float", async () => {
+  const t = setup();
+  await t.play(item(distinct(10)));
+  await until(() => (t.sink.streams.get(streamId(t))?.queuedEnd ?? 0) > 0);
+  await t.ctl.step(1, [1, 1.1, 1.25, 1.4]);
+  assert.equal(t.state.get().playback.rate, 1.1);
+  // The helper reports positions with its Float speed.
+  const s = t.ctl.current();
+  assert.ok(s);
+  await until(() => s.ranges.length > 0);
+  t.sink.emit("position", {
+    streamId: s.id,
+    frame: s.feedStart + 10,
+    rate: Math.fround(1.1),
+    at: Date.now(),
+  });
+  assert.equal(t.state.get().playback.rate, 1.1, "positions never overwrite the chosen speed");
+  assert.equal(await t.ctl.step(-1, [1, 1.1, 1.25, 1.4]), 1);
+});

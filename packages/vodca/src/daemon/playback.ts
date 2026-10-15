@@ -309,8 +309,8 @@ export class PlaybackController {
     const sorted = [...new Set(steps)].sort((a, b) => a - b);
     const next =
       direction > 0
-        ? (sorted.find((v) => v > now + 1e-9) ?? now)
-        : (sorted.findLast((v) => v < now - 1e-9) ?? now);
+        ? (sorted.find((v) => v > now + 1e-3) ?? now)
+        : (sorted.findLast((v) => v < now - 1e-3) ?? now);
     if (next !== now) await this.rate(next);
     return next;
   }
@@ -634,14 +634,14 @@ export class PlaybackController {
       segment: range.segment,
       frame: pieceFrame,
       offset_cp: offset,
-      rate: p.rate,
+      rate: this.speed(),
     });
     this.o.onPosition?.({
       item_id: s.item.id,
       segment: range.segment,
       frame: pieceFrame,
       offset_cp: offset,
-      rate: p.rate,
+      rate: this.speed(),
       at: p.at,
     });
   }

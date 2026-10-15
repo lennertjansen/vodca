@@ -22,24 +22,26 @@ final class SpeedHUD {
         panel.level = .statusBar
         panel.isOpaque = false
         panel.backgroundColor = .clear
-        panel.hasShadow = true
+        panel.hasShadow = false
         panel.ignoresMouseEvents = true
         panel.hidesOnDeactivate = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient, .ignoresCycle]
 
-        let effect = NSVisualEffectView(frame: panel.contentView?.bounds ?? .zero)
-        effect.material = .hudWindow
-        effect.state = .active
-        effect.blendingMode = .behindWindow
+        // A light tint, not a blur: what is behind the overlay stays readable.
+        let effect = NSView(frame: panel.contentView?.bounds ?? .zero)
         effect.wantsLayer = true
+        effect.layer?.backgroundColor = NSColor.black.withAlphaComponent(0.32).cgColor
         effect.layer?.cornerRadius = 14
-        effect.layer?.masksToBounds = true
         effect.autoresizingMask = [.width, .height]
 
         label = NSTextField(labelWithString: "")
         label.font = .monospacedDigitSystemFont(ofSize: 28, weight: .semibold)
         label.alignment = .center
-        label.textColor = .labelColor
+        label.textColor = .white
+        let shadow = NSShadow()
+        shadow.shadowColor = NSColor.black.withAlphaComponent(0.6)
+        shadow.shadowBlurRadius = 3
+        label.shadow = shadow
         label.translatesAutoresizingMaskIntoConstraints = false
         effect.addSubview(label)
         NSLayoutConstraint.activate([
