@@ -20,6 +20,7 @@ const readStdin = () =>
 const USAGE = `usage:
   vodca hook <agent>            spool a hook payload from stdin
   vodca say [text]  (pour)      speak text from the argument or stdin
+  vodca say --raw [text] (neat) same, as written: no markdown or speech rules
   vodca play [id|latest]        play an inbox item
   vodca read                    read the latest agent reply from the start
   vodca pause | resume | toggle | stop
@@ -124,15 +125,22 @@ export async function main(argv: string[]): Promise<number> {
       return 0;
     }
     case "say":
-    case "pour": {
-      const text = rest.length ? rest.join(" ") : await readStdin();
+    case "pour":
+    case "neat": {
+      const raw = cmd === "neat" || rest[0] === "--raw";
+      const words = rest[0] === "--raw" ? rest.slice(1) : rest;
+      const text = words.length ? words.join(" ") : await readStdin();
       if (!text.trim()) {
         err("vodca say: no text");
         return 2;
       }
       const c = await client();
       if (!c) return 1;
-      const r = await rpc(c, "speak", { text, source: { kind: "manual" } });
+      const r = await rpc(c, "speak", {
+        text,
+        source: { kind: "manual" },
+        ...(raw ? { raw } : {}),
+      });
       c.close();
       if (!r.ok) return 1;
       out(`playing ${(r.value as { item_id: string }).item_id}`);

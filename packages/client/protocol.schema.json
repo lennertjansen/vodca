@@ -240,6 +240,9 @@
           ],
           "additionalProperties": false
         },
+        "raw": {
+          "type": "boolean"
+        },
         "last_position": {
           "anyOf": [
             {
@@ -534,6 +537,9 @@
           ],
           "additionalProperties": false
         },
+        "raw": {
+          "type": "boolean"
+        },
         "last_position": {
           "anyOf": [
             {
@@ -672,6 +678,9 @@
             "app_bundle_id"
           ],
           "additionalProperties": false
+        },
+        "raw": {
+          "type": "boolean"
         },
         "chars": {
           "type": "integer",
@@ -1702,6 +1711,9 @@
             ],
             "additionalProperties": false
           },
+          "raw": {
+            "type": "boolean"
+          },
           "chars": {
             "type": "integer",
             "minimum": -9007199254740991,
@@ -1836,6 +1848,9 @@
             "app_bundle_id"
           ],
           "additionalProperties": false
+        },
+        "raw": {
+          "type": "boolean"
         },
         "last_position": {
           "anyOf": [
@@ -2021,6 +2036,9 @@
             "kind"
           ],
           "additionalProperties": false
+        },
+        "raw": {
+          "type": "boolean"
         }
       },
       "required": [

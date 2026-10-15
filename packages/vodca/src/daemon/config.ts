@@ -23,6 +23,12 @@ export const ConfigSchema = z.object({
   capture: z
     .object({ auto_play: z.boolean().default(false), chime: z.boolean().default(false) })
     .prefault({}),
+  speech: z
+    .object({
+      code_blocks: z.enum(["skip", "announce", "read"]).default("skip"),
+      redact: z.boolean().default(true),
+    })
+    .prefault({}),
   limits: z
     .object({
       max_item_chars: z.number().int().positive().default(20000),

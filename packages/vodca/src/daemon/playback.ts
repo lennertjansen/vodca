@@ -2,7 +2,7 @@ import type { Anchor, Item, Playback, Position } from "vodca-client";
 import type { Logger } from "../platform/log.ts";
 import type { Sink, SinkPosition, SinkStateEvent } from "../sink/sink.ts";
 import { renderedOf } from "../speech/chars.ts";
-import { buildScript, itemOffset, type Script } from "../speech/script.ts";
+import { itemOffset, type Script } from "../speech/script.ts";
 import { sentenceStartAt } from "../speech/sentence.ts";
 import type { AudioBuffer } from "../synth/buffer.ts";
 import type { Alignment } from "../synth/provider.ts";
@@ -16,7 +16,8 @@ export interface PlaybackOptions {
   synth: Synthesizer;
   sink: () => Sink | null;
   getItem: (id: string) => Item | undefined;
-  maxItemChars: () => number;
+  /** Speech script for an item under the current config. */
+  scriptOf: (item: Item) => Script;
   onPosition?: (p: Position) => void;
   persistAnchor?: (itemId: string, anchor: Anchor | null) => void;
   /** Spec 06: 100 ms chunks. */
@@ -120,7 +121,7 @@ export class PlaybackController {
       this.persistNow();
       await this.closeSession();
       this.bind(sink);
-      const script = buildScript(item.text, { maxChars: this.o.maxItemChars() });
+      const script = this.o.scriptOf(item);
       if (script.segments.length === 0) {
         this.setPlayback({ ...idlePlayback(this.speed()), status: "ended", item_id: item.id });
         return;

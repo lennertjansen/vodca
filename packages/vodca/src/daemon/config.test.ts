@@ -60,3 +60,21 @@ test("enabling capture flags that are not implemented yet warns", () => {
     rmSync(dir, { recursive: true });
   }
 });
+
+test("speech defaults skip code and redact, an unknown code block mode warns", () => {
+  const d = loadConfig("/nonexistent/config.toml").config;
+  assert.equal(d.speech.code_blocks, "skip");
+  assert.equal(d.speech.redact, true);
+  const dir = mkdtempSync(join(tmpdir(), "vodca-cfg-"));
+  try {
+    const p = join(dir, "config.toml");
+    writeFileSync(p, '[speech]\ncode_blocks = "announce"\n');
+    assert.equal(loadConfig(p).config.speech.code_blocks, "announce");
+    writeFileSync(p, '[speech]\ncode_blocks = "sing"\n');
+    const bad = loadConfig(p);
+    assert.equal(bad.config.speech.code_blocks, "skip");
+    assert.match(bad.warnings[0] ?? "", /invalid/);
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
+});
