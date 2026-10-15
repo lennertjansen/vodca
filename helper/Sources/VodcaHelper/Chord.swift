@@ -2,10 +2,9 @@ import Carbon
 import Foundation
 
 /// A parsed hotkey like "ctrl+alt+cmd+s". Modifiers are Carbon masks, key is a virtual key code.
-struct Chord: Equatable {
+struct Chord {
     let keyCode: UInt32
     let modifiers: UInt32
-    let text: String
 
     enum ParseError: Error, Equatable, CustomStringConvertible {
         case empty
@@ -38,7 +37,7 @@ struct Chord: Equatable {
         }
         guard mods != 0 else { throw ParseError.noModifier }
         guard let code = keyCodes[keyName] else { throw ParseError.unknownKey(keyName) }
-        return Chord(keyCode: code, modifiers: mods, text: raw)
+        return Chord(keyCode: code, modifiers: mods)
     }
 
     private static let keyCodes: [String: UInt32] = {

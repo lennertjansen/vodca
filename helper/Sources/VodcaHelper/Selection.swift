@@ -31,7 +31,9 @@ enum Selection {
                 completion(nil)
                 return
             }
-            copyViaPasteboard(pasteboard: .general) { text in
+            copyViaPasteboard(pasteboard: .general, focusMoved: {
+                NSWorkspace.shared.frontmostApplication?.processIdentifier != pid
+            }) { text in
                 guard let text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                     completion(nil)
                     return
@@ -65,30 +67,55 @@ enum Selection {
         }
     }
 
+    /// One capture at a time, from modifier wait to restore (review 07, 3).
+    private static var inFlight = false
+
+    /// Real keyboard or mouse presses since `date`. hidSystemState sees only hardware input, never the
+    /// synthetic Cmd+C, so any press here means the user may have written the clipboard themselves.
+    static func hardwareInputSince(_ date: Date) -> Bool {
+        let elapsed = Date().timeIntervalSince(date)
+        let types: [CGEventType] = [.keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown]
+        return types.contains { CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: $0) < elapsed }
+    }
+
     /// Snapshot every item and type, post Cmd+C, wait for the change, read the string, restore the snapshot.
-    /// The restore happens only while the pasteboard still holds the copy this transaction caused, so a
-    /// later copy by the user or another app is never overwritten.
+    /// A change only counts as ours when no real input happened since the synthetic copy and focus did not
+    /// move. Anything ambiguous is neither spoken nor overwritten (review 07, 1).
     static func copyViaPasteboard(
         pasteboard pb: NSPasteboard,
         timeout: TimeInterval = 0.4,
         post: () -> Void = postCommandC,
+        userActed: @escaping (Date) -> Bool = hardwareInputSince,
+        focusMoved: @escaping () -> Bool = { false },
         completion: @escaping (String?) -> Void
     ) {
+        guard !inFlight else {
+            Log.info("selection capture already running, ignored")
+            completion(nil)
+            return
+        }
+        inFlight = true
+        let finish: (String?) -> Void = { text in
+            inFlight = false
+            completion(text)
+        }
         let snapshot = PasteboardSnapshot.take(pb)
         let before = pb.changeCount
+        let posted = Date()
         post()
-        let deadline = Date().addingTimeInterval(timeout)
+        let deadline = posted.addingTimeInterval(timeout)
         func poll() {
             if pb.changeCount != before {
-                let ours = pb.changeCount
-                let text = pb.string(forType: .string)
-                DispatchQueue.main.async {
-                    if pb.changeCount == ours { snapshot.restore(to: pb) }
-                    else { Log.info("clipboard changed again, not restoring") }
+                if userActed(posted) || focusMoved() {
+                    Log.info("clipboard changed by something else during capture, leaving it alone")
+                    finish(nil)
+                    return
                 }
-                completion(text)
+                let text = pb.string(forType: .string)
+                snapshot.restore(to: pb)
+                finish(text)
             } else if Date() >= deadline {
-                completion(nil)
+                finish(nil)
             } else {
                 DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(10), execute: poll)
             }

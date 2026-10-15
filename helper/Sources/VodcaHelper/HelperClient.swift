@@ -28,7 +28,10 @@ final class HelperClient {
         let conn = JsonRpcConnection(socketPath: paths.socket, queue: queue)
         connection = conn
         conn.onRequest = { [weak self] id, method, params in self?.handle(id: id, method: method, params: params) }
-        conn.onNotification = { method, _ in Log.debug("notification", ["method": method]) }
+        conn.onNotification = { [weak self, weak conn] method, _ in
+            // Config reload in the daemon: chords and skip seconds may have changed.
+            if method == "config.changed", let self, let conn { self.loadHotkeys(conn) }
+        }
         conn.onClose = { [weak self] in
             guard let self else { return }
             Log.info("daemon connection closed, retrying", ["in_s": self.backoff])
@@ -119,7 +122,8 @@ final class HelperClient {
             }
             self.skipSeconds = obj["skip_seconds"] as? Double ?? 10
             let bindings = HelperClient.actionOrder.map { (action: $0, chord: map[$0] ?? "") }
-            DispatchQueue.main.async {
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
                 if self.hotkeys == nil {
                     self.hotkeys = Hotkeys { [weak self] action, pressed in
                         // Selection capture waits for the chord to come up: a copy sent while ⌃⌥⌘ are

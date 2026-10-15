@@ -8,6 +8,8 @@ final class SpeedHUD {
     private let panel: NSPanel
     private let label: NSTextField
     private var hideWork: DispatchWorkItem?
+    /// Bumped on every show; a fade from an older show never hides a newer one.
+    private(set) var generation = 0
 
     static func format(_ rate: Double) -> String {
         let s = String(format: "%.2f", rate)
@@ -51,6 +53,8 @@ final class SpeedHUD {
         panel.contentView = effect
     }
 
+    var isVisible: Bool { panel.isVisible && panel.alphaValue > 0.5 }
+
     func show(_ text: String) {
         label.stringValue = text
         let screen = NSScreen.screens.first { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) } ?? NSScreen.main
@@ -58,13 +62,23 @@ final class SpeedHUD {
             panel.setFrameOrigin(NSPoint(x: f.midX - panel.frame.width / 2, y: f.minY + f.height * 0.14))
         }
         hideWork?.cancel()
+        generation += 1
+        let gen = generation
+        NSAnimationContext.runAnimationGroup { ctx in
+            ctx.duration = 0
+            panel.animator().alphaValue = 1
+        }
         panel.alphaValue = 1
         panel.orderFrontRegardless()
         let work = DispatchWorkItem { [weak self] in
+            guard let self, self.generation == gen else { return }
             NSAnimationContext.runAnimationGroup({ ctx in
                 ctx.duration = 0.25
-                self?.panel.animator().alphaValue = 0
-            }, completionHandler: { self?.panel.orderOut(nil) })
+                self.panel.animator().alphaValue = 0
+            }, completionHandler: { [weak self] in
+                guard let self, self.generation == gen else { return }
+                self.panel.orderOut(nil)
+            })
         }
         hideWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.8, execute: work)

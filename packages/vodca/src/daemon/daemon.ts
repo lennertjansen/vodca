@@ -210,7 +210,7 @@ export class Daemon {
         from = { segment, text_cp, offset_cp: offsetCp === null ? seg.src_start : item_cp };
       } else {
         // Spec 06: no explicit position resumes from the anchor when it belongs to this item.
-        from = this.playback.anchorFor(item.id) ?? undefined;
+        from = this.resumePoint(item);
       }
       await this.startPlayback(item, from);
       return { item_id: item.id };
@@ -262,7 +262,7 @@ export class Daemon {
       if (r === "none") {
         const reply = this.inbox.latestReply();
         if (!reply) throw new RpcFault(ErrorCode.noItem, "no agent reply yet");
-        await this.startPlayback(reply, this.playback.anchorFor(reply.id) ?? undefined);
+        await this.startPlayback(reply, this.resumePoint(reply));
       }
       return this.state.get();
     });
@@ -384,11 +384,18 @@ export class Daemon {
    * Spec 08: SIGHUP re-reads config. Playback continues; the provider is rebuilt on its next request
    * so a changed key or base URL takes effect without dropping the current stream.
    */
+  /** Where an item continues: the live anchor if it is this item's, else its persisted position. */
+  private resumePoint(item: Item): Anchor | undefined {
+    return this.playback.anchorFor(item.id) ?? this.inbox.get(item.id)?.last_position ?? undefined;
+  }
+
   reload(): void {
     const loaded = loadConfig(this.paths.config);
     for (const w of loaded.warnings) this.log.warn(w);
     this.config = loaded.config;
     this.provider = null;
+    // The helper re-registers chords and re-reads skip seconds.
+    this.helperConn?.link.notify("config.changed", {});
     this.log.info("config reloaded", { config: this.paths.config });
   }
 

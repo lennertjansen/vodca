@@ -83,3 +83,58 @@ final class CopyTransactionTests: XCTestCase {
         XCTAssertEqual(pb.string(forType: .string), "user's new copy")
     }
 }
+
+final class CopyOwnershipTests: XCTestCase {
+    private func board() -> NSPasteboard { NSPasteboard(name: NSPasteboard.Name("dev.vodca.test.\(UUID().uuidString)")) }
+
+    /// Review 07, 1: nothing selected, so the synthetic copy writes nothing; the user copies something
+    /// during the wait. That copy must be neither spoken nor overwritten.
+    func testEmptySelectionDoesNotStealAUserCopy() {
+        let pb = board()
+        defer { pb.releaseGlobally() }
+        pb.clearContents()
+        pb.setString("original clipboard", forType: .string)
+        var userActed = false
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+            userActed = true
+            pb.clearContents()
+            pb.setString("unrelated user copy", forType: .string)
+        }
+        let done = expectation(description: "done")
+        var got: String? = "unset"
+        Selection.copyViaPasteboard(pasteboard: pb, post: {}, userActed: { _ in userActed }) { text in
+            got = text
+            done.fulfill()
+        }
+        wait(for: [done], timeout: 2)
+        XCTAssertNil(got, "an ambiguous write is not spoken")
+        XCTAssertEqual(pb.string(forType: .string), "unrelated user copy", "and not overwritten")
+    }
+
+    /// Review 07, 3: a second capture while one is running must not start.
+    func testOverlappingCapturesDoNotShareACopy() {
+        let pb = board()
+        defer { pb.releaseGlobally() }
+        pb.clearContents()
+        pb.setString("original", forType: .string)
+        let a = expectation(description: "a")
+        let b = expectation(description: "b")
+        var first: String?
+        var second: String? = "unset"
+        Selection.copyViaPasteboard(pasteboard: pb, post: {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+                pb.clearContents()
+                pb.setString("selection A", forType: .string)
+            }
+        }, userActed: { _ in false }) { first = $0; a.fulfill() }
+        Selection.copyViaPasteboard(pasteboard: pb, post: {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                pb.clearContents()
+                pb.setString("selection B", forType: .string)
+            }
+        }, userActed: { _ in false }) { second = $0; b.fulfill() }
+        wait(for: [a, b], timeout: 2)
+        XCTAssertEqual(first, "selection A")
+        XCTAssertNil(second, "the overlapping capture is refused")
+    }
+}

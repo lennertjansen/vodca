@@ -28,3 +28,21 @@ final class SpeedHUDFormatTests: XCTestCase {
         XCTAssertEqual(SpeedHUD.format(1.4), "1.4x")
     }
 }
+
+final class SpeedHUDFadeTests: XCTestCase {
+    /// Review 07, 5: a fade that started for the previous speed must not hide the new one.
+    func testNewShowSurvivesAnOlderFade() {
+        let hud = SpeedHUD.shared
+        hud.show("1.1x")
+        let mid = expectation(description: "during the first fade")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) {
+            hud.show("1.25x")
+            mid.fulfill()
+        }
+        wait(for: [mid], timeout: 2)
+        let later = expectation(description: "after the old fade would have finished")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { later.fulfill() }
+        wait(for: [later], timeout: 2)
+        XCTAssertTrue(hud.isVisible)
+    }
+}
