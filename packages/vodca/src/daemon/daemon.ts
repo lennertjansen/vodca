@@ -134,6 +134,7 @@ export class Daemon {
       sink: () => this.sink,
       getItem: (id) => this.inbox.get(id),
       scriptOf: (item) => this.scriptOf(item),
+      redact: () => this.config.speech.redact,
       onPosition: (p) => this.server.broadcast("position", p),
       persistAnchor: (id, a) => this.inbox.setLastPosition(id, a),
     });

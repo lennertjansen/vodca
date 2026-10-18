@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { renderedOf } from "./chars.ts";
-import { buildScript, itemOffset } from "./script.ts";
+import { buildScript, itemOffset, resolveAnchor } from "./script.ts";
 
 const cp = (s: string) => [...s];
 
@@ -56,4 +56,35 @@ test("max chars drops segments that start past the limit", () => {
   const capped = buildScript(src, { maxChars: 700 });
   assert.ok(capped.segments.length < full.segments.length);
   assert.ok(capped.segments.length >= 1);
+});
+
+test("a large reply builds under Node without overflowing the stack (review 08)", () => {
+  const script = buildScript("An ordinary sentence. ".repeat(7000), { maxChars: 20000 });
+  assert.ok(script.segments.length > 10);
+});
+
+test("saved positions resolve by item offset after the script changes (review 08)", () => {
+  const intro = Array.from({ length: 16 }, (_, i) => `Intro sentence ${i} sets the scene a bit.`);
+  const code = Array.from({ length: 20 }, (_, i) => `Hidden code sentence ${i}.`);
+  const final = Array.from({ length: 10 }, (_, i) => `Final explanation sentence ${i} wraps up.`);
+  const src = `${intro.join(" ")}\n\n\`\`\`\n${code.join("\n")}\n\`\`\`\n\n${final.join(" ")}`;
+  const skip = buildScript(src);
+  const read = buildScript(src, { codeBlocks: "read" });
+  const seg = skip.segments[1];
+  assert.ok(seg && seg.text.startsWith("Final explanation"));
+  const saved = { segment: 1, text_cp: 10, offset_cp: itemOffset(seg, 10) };
+  assert.deepEqual(resolveAnchor(skip, saved), saved, "same script keeps the anchor");
+  const moved = resolveAnchor(read, saved);
+  const target = read.segments[moved.segment];
+  assert.ok(target);
+  assert.equal(itemOffset(target, moved.text_cp), saved.offset_cp);
+  // An offset inside code that is no longer spoken resumes at the next spoken segment.
+  const inCode = [...src].join("").indexOf("Hidden code sentence 5");
+  const back = resolveAnchor(skip, {
+    segment: 1,
+    text_cp: 0,
+    offset_cp: [...src.slice(0, inCode)].length,
+  });
+  assert.equal(back.segment, 1);
+  assert.equal(back.text_cp, 0);
 });
