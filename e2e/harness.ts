@@ -25,16 +25,20 @@ export interface Harness {
   stop(): Promise<void>;
 }
 
+/** The CLI from source under Node, the runtime the binary must stay portable to (spec 00). */
+export const NODE_CLI = join(import.meta.dirname, "node-cli.sh");
+
 export async function startDaemon(
   extraEnv: Record<string, string> = {},
   configToml = "",
+  bin = BIN,
 ): Promise<Harness> {
-  if (!existsSync(BIN)) throw new Error(`binary missing: ${BIN}, run pnpm build:bin`);
+  if (!existsSync(bin)) throw new Error(`binary missing: ${bin}, run pnpm build:bin`);
   const home = mkdtempSync(join(tmpdir(), "vodca-e2e-"));
   if (configToml) writeFileSync(join(home, "config.toml"), configToml);
   const env = { ...process.env, VODCA_HOME: home, VODCA_LOG: "debug", ...extraEnv };
   let log = "";
-  const daemon = spawn(BIN, ["daemon", "run"], { env, stdio: ["ignore", "pipe", "pipe"] });
+  const daemon = spawn(bin, ["daemon", "run"], { env, stdio: ["ignore", "pipe", "pipe"] });
   daemon.stderr?.on("data", (c: Buffer) => {
     log += c.toString();
   });
@@ -54,7 +58,7 @@ export async function startDaemon(
     log: () => log,
     run(args, stdin) {
       const t = performance.now();
-      const r = spawnSync(BIN, args, { env, input: stdin ?? "", encoding: "utf8" });
+      const r = spawnSync(bin, args, { env, input: stdin ?? "", encoding: "utf8" });
       return {
         code: r.status ?? -1,
         stdout: r.stdout,
@@ -64,7 +68,7 @@ export async function startDaemon(
     },
     runAsync(args, stdin) {
       return new Promise((resolve) => {
-        const p = spawn(BIN, args, { env, stdio: ["pipe", "pipe", "pipe"] });
+        const p = spawn(bin, args, { env, stdio: ["pipe", "pipe", "pipe"] });
         let stdout = "";
         let stderr = "";
         p.stdout.on("data", (c: Buffer) => {
