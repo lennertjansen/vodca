@@ -115,16 +115,28 @@ export function expandNumbers(chars: MappedChar[]): MappedChar[] {
     const g = m.groups ?? {};
     const int = (g["int"] ?? "").replace(/,/g, "");
     if (!int) return null;
-    // A bare `s`, `h` or `M` after a space is too often a word ("5 h" is fine, "2 s" is rare).
-    if (g["sp"] && (g["unit"] === "s" || g["unit"] === "M" || g["unit"] === "k")) return null;
     if (g["ord"]) {
       if (g["frac"] || g["cur"]) return null;
       return inserted(ordinal(int), at);
     }
-    let words = cardinal(int);
-    if (g["frac"]) words += ` point ${spellDigits(g["frac"])}`;
-    const one = int === "1" && !g["frac"];
+    const frac = g["frac"] ?? "";
     const unit = g["unit"] ? UNITS[g["unit"]] : undefined;
+    // Money with cents: "$2.50" is two dollars and fifty cents, "$1.00" one dollar.
+    if (g["cur"] && frac.length === 2) {
+      const dollars = `${cardinal(int)} ${int === "1" && !unit ? "dollar" : "dollars"}`;
+      if (unit)
+        return inserted(`${cardinal(int)} point ${spellDigits(frac)} ${unit[1]} dollars`, at);
+      const cents = Number(frac);
+      if (cents === 0) return inserted(dollars, at);
+      return inserted(
+        `${dollars} and ${cardinal(String(cents))} ${cents === 1 ? "cent" : "cents"}`,
+        at,
+      );
+    }
+    let words = cardinal(int);
+    if (frac) words += ` point ${spellDigits(frac)}`;
+    // Singular by value: 1, 1.0 and 1.00 all take "second".
+    const one = Number(`${int}.${frac || "0"}`) === 1;
     if (unit) words += ` ${one ? unit[0] : unit[1]}`;
     if (g["cur"]) words += one && !unit ? " dollar" : " dollars";
     return inserted(words, at);

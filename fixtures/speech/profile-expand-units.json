@@ -1,0 +1,11 @@
+{
+  "options": {
+    "profile": "expand"
+  },
+  "blocks": [
+    {
+      "text": "One request took one second and two seconds. Cost one dollar, then two dollars and fifty cents and zero dollars and four cents. The wait was one point zero millisecond. About forty thousand rows and two million users.",
+      "heading": false
+    }
+  ]
+}

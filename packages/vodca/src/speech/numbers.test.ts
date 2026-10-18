@@ -24,7 +24,10 @@ test("the expand profile leaves identifiers, versions, dates, times and refs alo
     say("cs336 and v4 and 1.2.3 and 2026-10-15 at 7:00 for #12"),
     "cs336 and v4 and 1.2.3 and 2026-10-15 at 7:00 for #12",
   );
-  assert.equal(say("$1 and $2.50"), "one dollar and two point five zero dollars");
+  assert.equal(
+    say("$1 and $2.50 and $1.00"),
+    "one dollar and two dollars and fifty cents and one dollar",
+  );
   assert.equal(say("1 ms, 2 ms"), "one millisecond, two milliseconds");
 });
 
