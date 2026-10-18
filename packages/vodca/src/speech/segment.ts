@@ -1,4 +1,4 @@
-import { type MappedChar, origin, type Span, toSpans, toText } from "./chars.ts";
+import { append, type MappedChar, origin, type Span, toSpans, toText, utf16ToCp } from "./chars.ts";
 import type { Block } from "./render.ts";
 
 export interface Segment {
@@ -58,7 +58,7 @@ export function segment(blocks: Block[], opts: SegmentOptions = {}): Segment[] {
     const a = groups[i - 1];
     const b = groups[i];
     if (a && b && !b.hard && !a.hard && b.len < min && a.len + 1 + b.len <= max) {
-      a.parts.push(...b.parts);
+      for (const p of b.parts) a.parts.push(p);
       a.len += 1 + b.len;
       groups.splice(i, 1);
     }
@@ -68,7 +68,7 @@ export function segment(blocks: Block[], opts: SegmentOptions = {}): Segment[] {
     const chars: MappedChar[] = [];
     g.parts.forEach((p, i) => {
       if (i > 0) chars.push({ ch: " ", src: -1 });
-      chars.push(...p);
+      append(chars, p);
     });
     const srcs = chars.map(origin).filter((s) => s >= 0);
     return {
@@ -86,14 +86,9 @@ const segmenter = new Intl.Segmenter("en", { granularity: "sentence" });
 /** Sentences of a mapped block, trimmed, mapping kept. */
 export function sentenceChars(chars: MappedChar[]): MappedChar[][] {
   const text = toText(chars);
-  // Intl.Segmenter indexes UTF-16; build a UTF-16 to code point table for this block.
-  const cpAt: number[] = [];
-  let cp = 0;
-  for (const ch of text) {
-    for (let k = 0; k < ch.length; k++) cpAt.push(cp);
-    cp++;
-  }
-  cpAt.push(cp);
+  // Intl.Segmenter indexes UTF-16.
+  const cpAt = utf16ToCp(text);
+  const cp = chars.length;
   const out: MappedChar[][] = [];
   for (const { index, segment: s } of segmenter.segment(text)) {
     const from = cpAt[index] ?? 0;

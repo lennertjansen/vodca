@@ -12,6 +12,9 @@ interface Fixture {
   blocks: { text: string; heading: boolean }[];
 }
 
+/** Anything in a fixture source that looks like a credential, markup included. */
+const KEYISH = /(?:sk-ant|sk-proj|ghp_|AKIA|eyJ|sk_)[A-Za-z0-9_\-`*.]{14,}/g;
+
 const names = readdirSync(dir).filter((n) => n.endsWith(".md"));
 
 test("at least 40 speech fixtures", () => {
@@ -46,14 +49,20 @@ for (const name of names) {
     const text = renderBlocks(src, opts)
       .map((b) => b.text)
       .join("\n");
-    if (opts.raw) return;
-    assert.doesNotMatch(text, /https?:\/\//, "URL scheme");
-    assert.doesNotMatch(text, /```|~~~|\*\*|__|^#+ /m, "markdown markers");
-    if (opts.redact !== false)
-      assert.doesNotMatch(
-        text,
-        /sk-[A-Za-z0-9_-]{20,}|gh[pousr]_[A-Za-z0-9]{30,}|AKIA[0-9A-Z]{16}/,
-      );
+    // Raw mode keeps markup on purpose, never keys (review 08).
+    if (!opts.raw) {
+      assert.doesNotMatch(text, /https?:\/\//i, "URL scheme");
+      assert.doesNotMatch(text, /```|~~~|\*\*|__|^#+ /m, "markdown markers");
+    }
+    if (opts.redact === false) return;
+    // Separators squeezed out on both sides, so a key broken up by markup or spaces still counts.
+    const squeezed = text.replace(/[^A-Za-z0-9]/g, "");
+    for (const m of src.matchAll(KEYISH)) {
+      const key = m[0].replace(/[^A-Za-z0-9]/g, "");
+      for (let i = 0; i + 12 <= key.length; i += 6)
+        assert.ok(!squeezed.includes(key.slice(i, i + 12)), `key material ${key.slice(i, i + 12)}`);
+    }
+    assert.doesNotMatch(text, /PRIVATE KEY|U1lOVEhFVElD/, "PEM");
   });
 }
 

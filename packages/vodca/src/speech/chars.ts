@@ -4,6 +4,8 @@ export interface MappedChar {
   src: number;
   /** For inserted text (src -1): the item code point it stands for. Bounds source ranges, never a span. */
   at?: number;
+  /** Set on code points of one inline code span (same number per span) until its rules have run. */
+  code?: number;
 }
 
 export interface Span {
@@ -21,6 +23,12 @@ export function toText(chars: MappedChar[]): string {
 /** Item code point a rendered code point accounts for, or -1. */
 export function origin(c: MappedChar): number {
   return c.src >= 0 ? c.src : (c.at ?? -1);
+}
+
+/** Appends without spreading into call arguments, which overflows the stack on large input. */
+export function append(out: MappedChar[], items: readonly MappedChar[]): MappedChar[] {
+  for (const c of items) out.push(c);
+  return out;
 }
 
 /** Text with no source of its own, standing in for item code point `at` (-1 when unknown). */
@@ -66,11 +74,10 @@ export function rewrite(
         .find((o) => o >= 0) ?? -1;
     const rep = fn({ m, slice, at: first });
     if (rep === null) continue;
-    out.push(...slice(last, start), ...rep);
+    append(append(out, slice(last, start)), rep);
     last = end;
   }
-  out.push(...slice(last, text.length));
-  return out;
+  return append(out, slice(last, text.length));
 }
 
 /** Code point index for every UTF-16 offset of `s`, including its end. */
@@ -84,6 +91,7 @@ export function utf16ToCp(s: string): number[] {
   table.push(cp);
   return table;
 }
+
 /** Runs where rendered and source code points advance together. */
 export function toSpans(chars: MappedChar[]): Span[] {
   const spans: Span[] = [];
