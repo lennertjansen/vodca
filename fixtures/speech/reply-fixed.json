@@ -1,0 +1,48 @@
+{
+  "blocks": [
+    {
+      "text": "All 8 findings on PR #5 are fixed, with a regression test for each. CI is green and your installed daemon and helper are rebuilt with vodca doctor all green.",
+      "heading": false
+    },
+    {
+      "text": "Clipboard safety (the serious one): a clipboard change now only counts as the selection if no real key or mouse press happened after the synthetic Cmd+C, and focus didn't move. If you copy something while a capture is running, it isn't spoken and isn't overwritten.",
+      "heading": false
+    },
+    {
+      "text": "One capture at a time: a second control option command S during a running capture is ignored until it finishes.",
+      "heading": false
+    },
+    {
+      "text": "control option command P after a selection: it now resumes the reply from its saved position. The outgoing item's place is also saved before anything replaces it.",
+      "heading": false
+    },
+    {
+      "text": "Quick speed presses: each step is read and applied as one operation, so three fast presses land on 1.4.",
+      "heading": false
+    },
+    {
+      "text": "HUD: an older fade can no longer hide a newer speed.",
+      "heading": false
+    },
+    {
+      "text": "Config reload: chords and skip seconds now reload with the config, not only when the helper reconnects.",
+      "heading": false
+    },
+    {
+      "text": "Spec and cleanup: the spec now has the M3 chord table, the capture ownership rules with their acceptance tests, and the config keys. The unused chord fields are removed.",
+      "heading": false
+    },
+    {
+      "text": "Also fixed: CI caught a timing flake in an older E2E test, which ran vodca play before the daemon had picked up the hook's spool file. The test now waits for it.",
+      "heading": false
+    },
+    {
+      "text": "PR #5 can be merged. Use \"Create a merge commit\" or squash, either works now that it's a single branch on main. If you want Codex to verify the fixes first, point it at 07 hotkeys with the same instruction as last time.",
+      "heading": false
+    },
+    {
+      "text": "After the merge, next up is M4: better speech rendering for code blocks, tables, file paths and identifiers, plus secret redaction.",
+      "heading": false
+    }
+  ]
+}

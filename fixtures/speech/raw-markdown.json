@@ -1,0 +1,19 @@
+{
+  "options": {
+    "raw": true
+  },
+  "blocks": [
+    {
+      "text": "## Not a heading in raw mode",
+      "heading": false
+    },
+    {
+      "text": "Keep **these** markers and `code` as written, but not redacted key.",
+      "heading": false
+    },
+    {
+      "text": "- a list item",
+      "heading": false
+    }
+  ]
+}

@@ -1,0 +1,76 @@
+{
+  "blocks": [
+    {
+      "text": "I applied all 38 accepted findings, each with a regression test, and CI is green on PRs #2, #3 and #4. Your installed daemon and helper are rebuilt from the latest code, vodca doctor passes every check, and a real sentence played through ElevenLabs.",
+      "heading": false
+    },
+    {
+      "text": "Biggest changes:",
+      "heading": false
+    },
+    {
+      "text": "Playback controller rebuilt (PR #3):",
+      "heading": false
+    },
+    {
+      "text": "Overlapping plays can no longer leave a stream open.",
+      "heading": false
+    },
+    {
+      "text": "The daemon keeps at most 3 s of audio queued ahead in the helper.",
+      "heading": false
+    },
+    {
+      "text": "After device loss, sleep, a reconnect or an error, nothing resumes on its own. When you resume, playback continues from a saved position that also survives a daemon restart.",
+      "heading": false
+    },
+    {
+      "text": "Rate-limit and server errors retry only before any audio of that segment has played.",
+      "heading": false
+    },
+    {
+      "text": "The daily character budget is enforced, and usage counts characters and credits separately.",
+      "heading": false
+    },
+    {
+      "text": "Requests are never cancelled. Cancelled requests are billed in full, so an unneeded one finishes into the cache instead. That also fixed the seek double-billing.",
+      "heading": false
+    },
+    {
+      "text": "Helper sink rebuilt (PR #4): the last words are no longer cut at higher speeds, and positions account for the stretcher's delay. A speed change resumes from the exact frame, and device loss holds the position at any speed.",
+      "heading": false
+    },
+    {
+      "text": "Protocol: every method now has a schema, the Swift and TypeScript tests share the same fixtures, and CI catches schema drift.",
+      "heading": false
+    },
+    {
+      "text": "Bugs the new tests caught along the way:",
+      "heading": false
+    },
+    {
+      "text": "A SIGHUP sent right after startup could kill the daemon. Fixed.",
+      "heading": false
+    },
+    {
+      "text": "The hook had become slow because it loaded the whole bundle on every agent turn. Startup dropped from 25.6 ms to 8.2 ms here, and CI had measured 59 ms against the 50 ms budget.",
+      "heading": false
+    },
+    {
+      "text": "On the hotkey branch, the clipboard restore compared a value with itself, so it would overwrite a newer copy. It now restores only while the clipboard still holds our own copy, and abandons the capture if focus moved.",
+      "heading": false
+    },
+    {
+      "text": "Next:",
+      "heading": false
+    },
+    {
+      "text": "Codex re-check: point it at brief.md. It confirms each finding is resolved on the current branch heads. If it's clean, you can merge #2, then #3, then #4, and I'll rebase each next one onto main.",
+      "heading": false
+    },
+    {
+      "text": "Hotkey test (still paused): everything is installed with the fixes. Try control option command S on a selection in Ghostty and in Zed's agent panel, plus control option command P, control option command left or right and control option command up or down, then tell me what happened.",
+      "heading": false
+    }
+  ]
+}

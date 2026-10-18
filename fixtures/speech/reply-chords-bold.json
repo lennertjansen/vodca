@@ -1,0 +1,60 @@
+{
+  "blocks": [
+    {
+      "text": "All three changes are built, tested and installed on your machine. vodca doctor shows the new chord registered.",
+      "heading": false
+    },
+    {
+      "text": "What changed:",
+      "heading": false
+    },
+    {
+      "text": "control option command P (play/pause) never interrupts. It pauses or resumes whatever is playing, selections included. With nothing playing, it plays the latest agent reply from where you left off, and your spoken selections no longer count as \"latest\".",
+      "heading": false
+    },
+    {
+      "text": "control option command R (new: read latest reply) replaces whatever is playing and reads the newest agent reply from the start. vodca read does the same from the terminal.",
+      "heading": false
+    },
+    {
+      "text": "control option command S starts faster. Capture now fires the moment you release the chord instead of polling for the keys, and playback starts after 80 ms of buffered audio instead of 200 ms. That should save roughly 150 to 250 ms.",
+      "heading": false
+    },
+    {
+      "text": "Speed HUD: control option command up and control option command down flash the new speed, for example \"1.25x\", in a small overlay near the bottom of the screen for under a second. It never takes focus. A cleaner version is pinned for the M7 player.",
+      "heading": false
+    },
+    {
+      "text": "All suites pass: unit, 35 E2E and 17 Swift tests.",
+      "heading": false
+    },
+    {
+      "text": "Please run one more quick round:",
+      "heading": false
+    },
+    {
+      "text": "Is control option command S noticeably snappier?",
+      "heading": false
+    },
+    {
+      "text": "Speak a selection, pause it with control option command P, and resume it with control option command P.",
+      "heading": false
+    },
+    {
+      "text": "Stop with control option command period, then press control option command P: it should play the latest agent reply.",
+      "heading": false
+    },
+    {
+      "text": "Press control option command R while anything is playing.",
+      "heading": false
+    },
+    {
+      "text": "Press control option command up a few times: is the HUD fine or too much?",
+      "heading": false
+    },
+    {
+      "text": "If that's all good, I'll open the M3 PR and write the Codex brief.",
+      "heading": false
+    }
+  ]
+}

@@ -1,0 +1,23 @@
+{
+  "options": {
+    "raw": true
+  },
+  "blocks": [
+    {
+      "text": "Case dash -redacted key and underscore _redacted key_.",
+      "heading": false
+    },
+    {
+      "text": "Split key redacted key here, and in a heading-free **redacted key too.",
+      "heading": false
+    },
+    {
+      "text": "redacted key",
+      "heading": false
+    },
+    {
+      "text": "After the key.",
+      "heading": false
+    }
+  ]
+}

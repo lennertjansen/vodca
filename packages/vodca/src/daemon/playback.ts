@@ -2,7 +2,8 @@ import type { Anchor, Item, Playback, Position } from "vodca-client";
 import type { Logger } from "../platform/log.ts";
 import type { Sink, SinkPosition, SinkStateEvent } from "../sink/sink.ts";
 import { renderedOf } from "../speech/chars.ts";
-import { buildScript, itemOffset, type Script } from "../speech/script.ts";
+import { redactText } from "../speech/redact.ts";
+import { itemOffset, resolveAnchor, type Script } from "../speech/script.ts";
 import { sentenceStartAt } from "../speech/sentence.ts";
 import type { AudioBuffer } from "../synth/buffer.ts";
 import type { Alignment } from "../synth/provider.ts";
@@ -16,7 +17,10 @@ export interface PlaybackOptions {
   synth: Synthesizer;
   sink: () => Sink | null;
   getItem: (id: string) => Item | undefined;
-  maxItemChars: () => number;
+  /** Speech script for an item under the current config. */
+  scriptOf: (item: Item) => Script;
+  /** Spec 04: a last redaction pass on every text field sent to the provider. Default on. */
+  redact?: () => boolean;
   onPosition?: (p: Position) => void;
   persistAnchor?: (itemId: string, anchor: Anchor | null) => void;
   /** Spec 06: 100 ms chunks. */
@@ -120,7 +124,7 @@ export class PlaybackController {
       this.persistNow();
       await this.closeSession();
       this.bind(sink);
-      const script = buildScript(item.text, { maxChars: this.o.maxItemChars() });
+      const script = this.o.scriptOf(item);
       if (script.segments.length === 0) {
         this.setPlayback({ ...idlePlayback(this.speed()), status: "ended", item_id: item.id });
         return;
@@ -140,10 +144,7 @@ export class PlaybackController {
         wakers: [],
       };
       this.session = session;
-      const start =
-        from && from.segment < script.segments.length
-          ? from
-          : { segment: 0, text_cp: 0, offset_cp: 0 };
+      const start = from ? resolveAnchor(script, from) : { segment: 0, text_cp: 0, offset_cp: 0 };
       this.setAnchor({ itemId: item.id, ...start }, false);
       await sink.open(session.id, SAMPLE_RATE);
       const rate = this.speed();
@@ -440,12 +441,25 @@ export class PlaybackController {
     const text = [...(seg?.text ?? "")];
     const prev = from > 0 ? text.slice(0, from) : [...(segs[segment - 1]?.text ?? "")];
     const next = [...(segs[segment + 1]?.text ?? "")];
-    const prevTail = prev.slice(Math.max(0, prev.length - 300)).join("");
-    const nextHead = next.slice(0, 300).join("");
+    const out = {
+      text: text.slice(from).join(""),
+      prev: prev.slice(Math.max(0, prev.length - 300)).join(""),
+      next: next.slice(0, 300).join(""),
+    };
+    if (this.o.redact?.() ?? true) {
+      for (const k of ["text", "prev", "next"] as const) {
+        const clean = redactText(out[k]);
+        // Rendering redacts first; reaching this means a rule let a key through.
+        if (clean !== out[k])
+          this.o.log.warn("key redacted at the provider boundary", { segment, field: k });
+        out[k] = clean;
+      }
+    }
+    const { prev: prevTail, next: nextHead } = out;
     return {
       itemId: s.item.id,
       segment,
-      text: text.slice(from).join(""),
+      text: out.text,
       ...(prevTail ? { previousText: prevTail } : {}),
       ...(nextHead ? { nextText: nextHead } : {}),
     };

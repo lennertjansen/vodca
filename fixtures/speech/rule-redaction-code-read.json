@@ -1,0 +1,15 @@
+{
+  "options": {
+    "codeBlocks": "read"
+  },
+  "blocks": [
+    {
+      "text": "Your config now looks like this:",
+      "heading": false
+    },
+    {
+      "text": "[tts] api_key = \"redacted key\" model = \"eleven_v4_turbo\"",
+      "heading": false
+    }
+  ]
+}

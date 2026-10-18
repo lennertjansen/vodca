@@ -1,0 +1,27 @@
+{
+  "options": {
+    "codeBlocks": "announce"
+  },
+  "blocks": [
+    {
+      "text": "Add this to the file:",
+      "heading": false
+    },
+    {
+      "text": "Code omitted.",
+      "heading": false
+    },
+    {
+      "text": "Then run it:",
+      "heading": false
+    },
+    {
+      "text": "Code omitted.",
+      "heading": false
+    },
+    {
+      "text": "That is all.",
+      "heading": false
+    }
+  ]
+}

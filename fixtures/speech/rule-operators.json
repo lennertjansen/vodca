@@ -1,0 +1,16 @@
+{
+  "blocks": [
+    {
+      "text": "Stop if attempts > limit. The ratio is a / b and x > y stays a comparison.",
+      "heading": false
+    },
+    {
+      "text": "Open System Settings, Privacy & Security, Accessibility, or Chrome's menu, Install page as app.",
+      "heading": false
+    },
+    {
+      "text": "Press control option command left or control option command right to seek, or control option command S or control option command P.",
+      "heading": false
+    }
+  ]
+}

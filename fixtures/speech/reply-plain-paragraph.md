@@ -1,0 +1,1 @@
+Hearing a reply first surfaces tone, pacing, and emphasis that flat text hides, so you catch sarcasm or hesitation before you judge the words. It also forces you to take in the whole message in order, instead of skimming to the parts you expect and missing the rest.

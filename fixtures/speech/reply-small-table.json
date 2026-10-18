@@ -1,0 +1,44 @@
+{
+  "blocks": [
+    {
+      "text": "Codex has reviewed PR #2. PRs #3 and #4 still need a review.",
+      "heading": false
+    },
+    {
+      "text": "Table with 4 rows.",
+      "heading": false
+    },
+    {
+      "text": "PR, Status, Codex brief.",
+      "heading": false
+    },
+    {
+      "text": "#2 daemon ingest, Reviewed, all findings fixed, Optional re-check, see below.",
+      "heading": false
+    },
+    {
+      "text": "#3 playback, Not reviewed, brief.md.",
+      "heading": false
+    },
+    {
+      "text": "#4 seek and speed, Not reviewed, brief.md.",
+      "heading": false
+    },
+    {
+      "text": "Spec, Not reviewed, brief.md.",
+      "heading": false
+    },
+    {
+      "text": "For #2, I'd have Codex check the four fix commits before you merge, since some of them changed real behavior. Point it at 03 daemon ingest and ask it to confirm each accepted finding is resolved by commits 505e2d0..297cf30. That's a short pass, not a full review.",
+      "heading": false
+    },
+    {
+      "text": "Do #3 before #4, because #4 builds on #3. A finding in #3 could change #4.",
+      "heading": false
+    },
+    {
+      "text": "The spec review matters less now, since most of it is already built. It's still worth doing before M3, so the hotkey and selected-text work builds on a checked foundation.",
+      "heading": false
+    }
+  ]
+}

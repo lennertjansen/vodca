@@ -51,6 +51,8 @@ export const ItemSchema = z.object({
   text: z.string(),
   text_hash: z.string(),
   source: ItemSourceSchema,
+  /** Spoken as written: no markdown or speech rules, redaction only (spec 04). */
+  raw: z.boolean().optional(),
   last_position: AnchorSchema.nullable().optional(),
 });
 export type Item = z.infer<typeof ItemSchema>;

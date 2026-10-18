@@ -13,7 +13,8 @@ import type { Logger } from "../platform/log.ts";
 import type { Paths } from "../platform/paths.ts";
 import { RemoteSink } from "../sink/remote-sink.ts";
 import { renderedOf } from "../speech/chars.ts";
-import { buildScript } from "../speech/script.ts";
+import { profileFor } from "../speech/render.ts";
+import { buildScript, type Script } from "../speech/script.ts";
 import { SegmentCache } from "../synth/cache.ts";
 import { ElevenLabsProvider } from "../synth/elevenlabs.ts";
 import type { TtsProvider } from "../synth/provider.ts";
@@ -132,7 +133,8 @@ export class Daemon {
       synth: this.synth,
       sink: () => this.sink,
       getItem: (id) => this.inbox.get(id),
-      maxItemChars: () => this.config.limits.max_item_chars,
+      scriptOf: (item) => this.scriptOf(item),
+      redact: () => this.config.speech.redact,
       onPosition: (p) => this.server.broadcast("position", p),
       persistAnchor: (id, a) => this.inbox.setLastPosition(id, a),
     });
@@ -170,6 +172,17 @@ export class Daemon {
     return this.provider;
   }
 
+  /** Rendered on demand from the item text (spec 01), so rule and config changes reach old items. */
+  private scriptOf(item: Item): Script {
+    return buildScript(item.text, {
+      maxChars: this.config.limits.max_item_chars,
+      codeBlocks: this.config.speech.code_blocks,
+      redact: this.config.speech.redact,
+      profile: profileFor(this.config.tts.model),
+      raw: item.raw === true,
+    });
+  }
+
   private registerMethods(): void {
     const s = this.server;
     s.on("status", () => this.state.get());
@@ -183,7 +196,7 @@ export class Daemon {
       const item = this.mustItem(str(p, "id"));
       return {
         ...item,
-        script: buildScript(item.text, { maxChars: this.config.limits.max_item_chars }),
+        script: this.scriptOf(item),
       };
     });
     s.on("play", async (p) => {
@@ -199,7 +212,7 @@ export class Daemon {
       let from: Anchor | undefined;
       if (segment !== null) {
         // Explicit position: item offset inside that segment, mapped to the segment's text.
-        const script = buildScript(item.text, { maxChars: this.config.limits.max_item_chars });
+        const script = this.scriptOf(item);
         const seg = script.segments[segment];
         if (!seg) throw new RpcFault(ErrorCode.invalidPosition, `no segment ${segment}`);
         const item_cp = Math.max(
@@ -223,6 +236,7 @@ export class Daemon {
         app_bundle_id?: string;
       } | null;
       const kind = source?.kind === "selection" ? "selection" : "manual";
+      const raw = typeof p === "object" && p && "raw" in p && p.raw === true;
       // An explicit request always speaks its own text: never deduped, never another item.
       const item = this.inbox.add(
         {
@@ -237,6 +251,7 @@ export class Daemon {
             host: null,
             app_bundle_id: source?.app_bundle_id ?? null,
           },
+          ...(raw ? { raw } : {}),
         },
         new Date(),
         undefined,

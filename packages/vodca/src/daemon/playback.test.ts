@@ -6,6 +6,7 @@ import { after, before, test } from "node:test";
 import type { Anchor, Item, Position } from "vodca-client";
 import { silentLogger } from "../platform/log.ts";
 import { FileSink } from "../sink/file-sink.ts";
+import { buildScript } from "../speech/script.ts";
 import { SegmentCache } from "../synth/cache.ts";
 import { FakeProvider } from "../synth/fake.ts";
 import { ProviderError, type SynthChunk } from "../synth/provider.ts";
@@ -70,7 +71,7 @@ function setup(opts: SetupOptions = {}) {
     synth,
     sink: () => sink,
     getItem: (id) => items.get(id),
-    maxItemChars: () => opts.maxChars ?? 20000,
+    scriptOf: (item) => buildScript(item.text, { maxChars: opts.maxChars ?? 20000 }),
     onPosition: (p) => positions.push(p),
     persistAnchor: (id, a) => anchors.set(id, a),
     anchorPersistMs: 0,

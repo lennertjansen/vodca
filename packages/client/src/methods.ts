@@ -41,6 +41,7 @@ export const methods = {
       source: z
         .object({ kind: z.enum(["selection", "manual"]), app_bundle_id: z.string().optional() })
         .optional(),
+      raw: z.boolean().optional(),
     }),
     result: ItemRef,
   },
