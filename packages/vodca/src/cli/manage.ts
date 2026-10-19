@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import type { HelperReport } from "vodca-client";
 import { elevenLabsKey } from "../platform/keychain.ts";
@@ -11,12 +11,7 @@ import {
   uninstallAgent,
 } from "../platform/launchd.ts";
 import type { Paths } from "../platform/paths.ts";
-import {
-  claudeCodeHookStatus,
-  hookCommand,
-  installClaudeCodeHook,
-  uninstallClaudeCodeHook,
-} from "./hooks.ts";
+import { AGENTS, INTEGRATIONS, install, isAgent, status, uninstall } from "./integrations.ts";
 
 export const DAEMON_LABEL = "dev.vodca.daemon";
 export const HELPER_LABEL = "dev.vodca.helper";
@@ -120,29 +115,70 @@ export function helperCommand(
   }
 }
 
-export function hooksCommand(sub: string | undefined, agent: string | undefined, io: Out): number {
-  if (agent !== "claude-code") {
-    io.err("supported agents: claude-code");
+export function hooksCommand(
+  sub: string | undefined,
+  agent: string | undefined,
+  paths: Paths,
+  io: Out,
+): number {
+  if (sub === "status" && agent === undefined) {
+    for (const a of AGENTS) {
+      const st = status(INTEGRATIONS[a], selfCommand());
+      io.out(`${a.padEnd(12)} ${st.installed ? `installed: ${st.command}` : "not installed"}`);
+    }
+    return 0;
+  }
+  if (!isAgent(agent)) {
+    io.err(`supported agents: ${AGENTS.join(", ")}`);
     return 2;
   }
-  switch (sub) {
-    case "install": {
-      const r = installClaudeCodeHook(selfCommand());
-      io.out(r.message);
-      return 0;
+  const it = INTEGRATIONS[agent];
+  try {
+    switch (sub) {
+      case "install": {
+        const r = install(it, selfCommand(), paths.installs);
+        io.out(r.message);
+        if (r.changed && it.next) io.out(it.next);
+        return 0;
+      }
+      case "uninstall":
+        io.out(uninstall(it, paths.installs).message);
+        return 0;
+      case "status": {
+        const st = status(it, selfCommand());
+        io.out(st.installed ? `installed: ${st.command}` : "not installed");
+        return st.installed ? 0 : 1;
+      }
+      default:
+        return 2;
     }
-    case "uninstall": {
-      io.out(uninstallClaudeCodeHook().message);
-      return 0;
-    }
-    case "status": {
-      const s = claudeCodeHookStatus();
-      io.out(s.installed ? `installed: ${s.command}` : "not installed");
-      return s.installed ? 0 : 1;
-    }
-    default:
-      return 2;
+  } catch (e) {
+    io.err(`vodca hooks ${sub} ${agent}: ${e instanceof Error ? e.message : String(e)}`);
+    return 1;
   }
+}
+
+/** Newest reply per agent in the inbox, read straight from the item files. */
+export function lastCaptures(inboxDir: string): Map<string, string> {
+  const last = new Map<string, string>();
+  if (!existsSync(inboxDir)) return last;
+  for (const name of readdirSync(inboxDir)
+    .filter((n) => n.endsWith(".json"))
+    .sort()
+    .reverse()) {
+    try {
+      const it = JSON.parse(readFileSync(join(inboxDir, name), "utf8")) as {
+        kind?: string;
+        agent?: string;
+        received_at?: string;
+      };
+      if (it.kind === "reply" && it.agent && it.received_at && !last.has(it.agent))
+        last.set(it.agent, it.received_at);
+    } catch {
+      // Unreadable items are the inbox's concern.
+    }
+  }
+  return last;
 }
 
 export interface DoctorCheck {
@@ -219,16 +255,28 @@ export function doctorChecks(
       ? `present (${key.slice(0, 6)}...)`
       : "missing: ELEVENLABS_API_KEY or Keychain item vodca/elevenlabs",
   });
-  const hook = claudeCodeHookStatus();
-  const hookOk = hook.installed && hook.command === hookCommand(self);
-  checks.push({
-    name: "claude code hook",
-    ok: hookOk,
-    detail: hook.installed
-      ? hookOk
-        ? (hook.command ?? "")
-        : `points at ${hook.command}`
-      : "not installed (vodca hooks install claude-code)",
-  });
+  // Spec 08: one row per installed agent hook, pointing at this binary, with its last capture.
+  const captures = lastCaptures(paths.inbox);
+  let any = false;
+  for (const a of AGENTS) {
+    const st = status(INTEGRATIONS[a], self);
+    if (!st.installed) continue;
+    any = true;
+    const last = captures.get(a);
+    const hint = a === "codex" && !last ? ", trust it once in Codex under /hooks" : "";
+    checks.push({
+      name: `${a} hook`,
+      ok: st.current,
+      detail: st.current
+        ? `${last ? `last capture ${last}` : `no capture yet${hint}`}`
+        : `points at ${st.command}, reinstall: vodca hooks install ${a}`,
+    });
+  }
+  if (!any)
+    checks.push({
+      name: "agent hooks",
+      ok: false,
+      detail: `none installed (vodca hooks install <${AGENTS.join("|")}>)`,
+    });
   return checks;
 }

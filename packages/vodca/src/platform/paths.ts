@@ -11,6 +11,8 @@ export interface Paths {
   usage: string;
   cache: string;
   logs: string;
+  /** Install records for agent hooks (spec 02), so uninstall can restore configs exactly. */
+  installs: string;
 }
 
 /** Max sun_path on macOS is 104 bytes including the terminator. */
@@ -29,6 +31,7 @@ export function resolvePaths(env: NodeJS.ProcessEnv = process.env): Paths {
       usage: join(home, "usage.jsonl"),
       cache: join(home, "cache", "segments"),
       logs: join(home, "logs"),
+      installs: join(home, "installs"),
     };
   }
   const h = homedir();
@@ -43,6 +46,7 @@ export function resolvePaths(env: NodeJS.ProcessEnv = process.env): Paths {
     usage: join(support, "usage.jsonl"),
     cache: join(h, "Library", "Caches", "vodca", "segments"),
     logs: join(h, "Library", "Logs", "vodca"),
+    installs: join(support, "installs"),
   };
 }
 

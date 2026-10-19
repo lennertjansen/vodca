@@ -31,7 +31,8 @@ const USAGE = `usage:
   vodca daemon run|stop|status
   vodca daemon install|uninstall|start|restart     launchd agent
   vodca helper install [--bin path]|uninstall|start|stop|status
-  vodca hooks install|uninstall|status claude-code
+  vodca hooks install|uninstall|status <agent>   claude-code, codex, cursor, opencode
+  vodca hooks status            every agent
   vodca doctor
   vodca version`;
 
@@ -65,7 +66,7 @@ export async function main(argv: string[]): Promise<number> {
       return code;
     }
     case "hooks": {
-      const code = hooksCommand(rest[0], rest[1], { out, err });
+      const code = hooksCommand(rest[0], rest[1], paths, { out, err });
       if (code === 2) err(USAGE);
       return code;
     }
