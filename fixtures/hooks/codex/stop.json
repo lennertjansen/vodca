@@ -1,0 +1,11 @@
+{
+  "session_id": "0199f3a2-0000-7000-8000-000000000001",
+  "transcript_path": "/Users/me/.codex/sessions/2026/10/19/rollout-2026-10-19T10-00-00-0199f3a2.jsonl",
+  "cwd": "/Users/me/code/x",
+  "hook_event_name": "Stop",
+  "model": "gpt-5.5-codex",
+  "permission_mode": "default",
+  "turn_id": "0199f3a2-0000-7000-8000-000000000002",
+  "stop_hook_active": false,
+  "last_assistant_message": "I renamed the handler and updated both call sites.\n\n- `parseRequest` now lives in `src/http/parse.ts`\n- tests pass"
+}
