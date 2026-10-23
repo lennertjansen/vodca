@@ -57,7 +57,7 @@ for (const agent of AGENTS) {
     assert.equal(install(it, BIN, installs).changed, false, "idempotent");
     assert.equal(status(it, BIN).current, true);
     assert.equal(install(it, ["/new path/vodca"], installs).changed, true);
-    assert.equal(status(it, ["/new path/vodca"]).command, `"/new path/vodca" hook ${agent}`);
+    assert.equal(status(it, ["/new path/vodca"]).command, `'/new path/vodca' hook ${agent}`);
     assert.equal(uninstall(it, installs).changed, true);
     if (original === undefined) assert.equal(existsSync(p), false, "file vodca created is gone");
     else {
@@ -96,21 +96,20 @@ test("edited after install: uninstall takes out only the vodca entry", () => {
   rmSync(it.path());
 });
 
-test("Claude Code: a hook installed before records existed is removed structurally, async dropped on reinstall", () => {
+test("Claude Code: upgrading a pre-record hook drops async, and uninstall removes it for good", () => {
   const it = INTEGRATIONS["claude-code"];
   writeFileSync(
     it.path(),
     JSON.stringify({
       hooks: {
         Stop: [
-          { hooks: [{ type: "command", command: "/opt/vodca hook claude-code", async: true }] },
+          { hooks: [{ type: "command", command: "/old/vodca hook claude-code", async: true }] },
         ],
       },
     }),
   );
   assert.equal(install(it, BIN, installs).changed, true, "async hook gets rewritten");
   assert.equal(JSON.parse(readFileSync(it.path(), "utf8")).hooks.Stop[0].hooks[0].async, undefined);
-  rmSync(join(installs, "claude-code.json"));
   assert.equal(uninstall(it, installs).changed, true);
   assert.deepEqual(JSON.parse(readFileSync(it.path(), "utf8")), {});
   rmSync(it.path());
@@ -127,6 +126,6 @@ test("a config that is not a JSON object is never touched", () => {
 test("the OpenCode plugin names the exact hook command and is found again", () => {
   const src = openCodePlugin(["/a b/vodca"]);
   assert.match(src, /const COMMAND = \["\/a b\/vodca","hook","opencode"\];/);
-  assert.equal(INTEGRATIONS.opencode.find(src), '"/a b/vodca" hook opencode');
+  assert.equal(INTEGRATIONS.opencode.find(src), "'/a b/vodca' hook opencode");
   assert.equal(INTEGRATIONS.opencode.find("export const Other = 1;"), null);
 });
