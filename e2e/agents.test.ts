@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import { after, before, test } from "node:test";
 import { pathToFileURL } from "node:url";
 import type { ItemSummary } from "vodca-client";
-import { fixture, type Harness, startDaemon, waitFor } from "./harness.ts";
+import { fixture, type Harness, restoreEnv, startDaemon, waitFor } from "./harness.ts";
 
 // M5 exit check: per agent, a recorded payload through the installed hook becomes an inbox item,
 // and uninstall restores the agent's config byte for byte.
@@ -126,8 +126,8 @@ test("opencode: the generated plugin hands a finished reply to the hook, uninsta
     assert.equal(item.preview, "Done. The loader warns now.");
     await cleanup?.();
   } finally {
-    process.env["HOME"] = prevHome;
-    process.env["VODCA_HOME"] = prevVodca;
+    restoreEnv("HOME", prevHome);
+    restoreEnv("VODCA_HOME", prevVodca);
   }
   assert.equal(h.run(["hooks", "uninstall", "opencode"]).code, 0);
   assert.equal(existsSync(path), false);

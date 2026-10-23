@@ -17,7 +17,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
-import { BIN, waitFor } from "./harness.ts";
+import { BIN, restoreEnv, waitFor } from "./harness.ts";
 
 // Review 09 regressions: every case drives the compiled CLI in its own HOME and VODCA_HOME.
 
@@ -270,8 +270,8 @@ test("3: the plugin follows OpenCode 2's contract and reports a finished reply",
     const broken = await mod.default.setup({});
     await broken?.();
   } finally {
-    process.env["HOME"] = prev.HOME;
-    process.env["VODCA_HOME"] = prev.VODCA_HOME;
+    restoreEnv("HOME", prev.HOME);
+    restoreEnv("VODCA_HOME", prev.VODCA_HOME);
   }
 });
 
