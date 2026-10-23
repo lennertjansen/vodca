@@ -1,9 +1,7 @@
 {
-  "hook_event_name": "session.idle",
+  "hook_event_name": "session.execution.succeeded",
   "session_id": "ses_0000000000000001",
   "message_id": "msg_0000000000000002",
-  "model": "claude-opus-5-5",
-  "error": null,
   "cwd": "/Users/me/code/x",
   "text": "Done. The config loader now warns on unknown keys instead of failing."
 }

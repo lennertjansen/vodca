@@ -87,7 +87,7 @@ for (const [agent, payload] of [
   });
 }
 
-test("opencode: the generated plugin hands the last assistant text to the hook, uninstall removes it", async () => {
+test("opencode: the generated plugin hands a finished reply to the hook, uninstall removes it", async () => {
   const path = join(home, CONFIGS.opencode);
   assert.equal(h.run(["hooks", "install", "opencode"]).code, 0);
   // Load the plugin as OpenCode would, with a client that answers like the SDK.
@@ -97,38 +97,38 @@ test("opencode: the generated plugin hands the last assistant text to the hook, 
   process.env["VODCA_HOME"] = h.home;
   try {
     const mod = await import(`${pathToFileURL(path).href}?t=${Date.now()}`);
-    const client = {
-      session: {
-        messages: async ({ path: p }: { path: { id: string } }) => ({
-          data: [
-            {
-              info: { id: "m1", role: "user", sessionID: p.id },
-              parts: [{ type: "text", text: "Do it." }],
-            },
-            {
-              info: { id: "m2", role: "assistant", sessionID: p.id, modelID: "x" },
-              parts: [
-                { type: "reasoning", text: "thinking" },
-                { type: "text", text: "Done. The loader warns now." },
-                { type: "text", text: "injected", synthetic: true },
-              ],
-            },
-          ],
+    // Drive the plugin as OpenCode 2 does: a context with the session event stream.
+    const events = [
+      {
+        type: "session.text.ended",
+        data: {
+          sessionID: "ses_1",
+          assistantMessageID: "m2",
+          ordinal: 0,
+          text: "Done. The loader warns now.",
+        },
+      },
+      { type: "session.execution.succeeded", data: { sessionID: "ses_1" } },
+    ];
+    const ctx = {
+      location: { directory: "/Users/me/code/x" },
+      event: {
+        subscribe: () => ({
+          async *[Symbol.asyncIterator]() {
+            for (const e of events) yield e;
+          },
         }),
       },
     };
-    const hooks = await mod.VodcaPlugin({ client, directory: "/Users/me/code/x" });
-    await hooks.event({ event: { type: "session.idle", properties: { sessionID: "ses_1" } } });
-    // Anything else, or a client that throws, must never throw into OpenCode.
-    await hooks.event({ event: { type: "session.updated", properties: {} } });
-    const broken = await mod.VodcaPlugin({ client: {}, directory: "/x" });
-    await broken.event({ event: { type: "session.idle", properties: { sessionID: "s" } } });
+    const cleanup = await mod.default.setup(ctx);
+    // The hook inherits this environment when it spawns: keep it until the reply has landed.
+    const item = await waitFor(() => inboxFor("opencode"));
+    assert.equal(item.preview, "Done. The loader warns now.");
+    await cleanup?.();
   } finally {
     process.env["HOME"] = prevHome;
     process.env["VODCA_HOME"] = prevVodca;
   }
-  const item = await waitFor(() => inboxFor("opencode"));
-  assert.equal(item.preview, "Done. The loader warns now.");
   assert.equal(h.run(["hooks", "uninstall", "opencode"]).code, 0);
   assert.equal(existsSync(path), false);
   assert.equal(existsSync(join(home, ".config")), false, "directories vodca created are gone");

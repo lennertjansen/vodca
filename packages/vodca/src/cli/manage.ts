@@ -1,4 +1,6 @@
+import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import type { HelperReport } from "vodca-client";
 import { elevenLabsKey } from "../platform/keychain.ts";
@@ -158,6 +160,16 @@ export function hooksCommand(
   }
 }
 
+/** Installed OpenCode's version, or null when it is not on this machine. */
+export function openCodeVersion(): { version: string; major: number } | null {
+  for (const bin of ["opencode", join(homedir(), ".opencode", "bin", "opencode")]) {
+    const r = spawnSync(bin, ["--version"], { encoding: "utf8", timeout: 5000 });
+    const m = /(\d+)\.(\d+)\.(\d+)/.exec(r.stdout ?? "");
+    if (r.status === 0 && m) return { version: m[0], major: Number(m[1]) };
+  }
+  return null;
+}
+
 /** Newest reply per agent in the inbox, read straight from the item files. */
 export function lastCaptures(inboxDir: string): Map<string, string> {
   const last = new Map<string, string>();
@@ -264,12 +276,17 @@ export function doctorChecks(
     any = true;
     const last = captures.get(a);
     const hint = a === "codex" && !last ? ", trust it once in Codex under /hooks" : "";
+    // The plugin follows OpenCode 2's contract; on 1.x the file installs but never loads.
+    const oc = a === "opencode" ? openCodeVersion() : null;
+    const unsupported = oc !== null && oc.major < 2;
     checks.push({
       name: `${a} hook`,
-      ok: st.current,
-      detail: st.current
-        ? `${last ? `last capture ${last}` : `no capture yet${hint}`}`
-        : `points at ${st.command}, reinstall: vodca hooks install ${a}`,
+      ok: st.current && !unsupported,
+      detail: !st.current
+        ? `points at ${st.command}, reinstall: vodca hooks install ${a}`
+        : unsupported
+          ? `OpenCode ${oc?.version} cannot load it, the plugin needs OpenCode 2`
+          : `installed, ${last ? `last capture ${last}` : `no capture yet${hint}`}`,
     });
   }
   if (!any)
