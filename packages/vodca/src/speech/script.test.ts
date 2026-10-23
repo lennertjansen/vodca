@@ -71,7 +71,8 @@ test("saved positions resolve by item offset after the script changes (review 08
   const skip = buildScript(src);
   const read = buildScript(src, { codeBlocks: "read" });
   const seg = skip.segments[1];
-  assert.ok(seg && seg.text.startsWith("Final explanation"));
+  if (!seg) throw new Error("no segment 1");
+  assert.ok(seg.text.startsWith("Final explanation"));
   const saved = { segment: 1, text_cp: 10, offset_cp: itemOffset(seg, 10) };
   assert.deepEqual(resolveAnchor(skip, saved), saved, "same script keeps the anchor");
   const moved = resolveAnchor(read, saved);
