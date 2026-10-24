@@ -114,3 +114,9 @@ export async function waitFor<T>(fn: () => Promise<T | undefined | false>, ms = 
     await new Promise((r) => setTimeout(r, 25));
   }
 }
+
+/** Puts an environment variable back; assigning undefined would set the string "undefined". */
+export function restoreEnv(key: string, value: string | undefined): void {
+  if (value === undefined) delete process.env[key];
+  else process.env[key] = value;
+}

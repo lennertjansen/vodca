@@ -58,7 +58,7 @@ test("non-Stop and empty payloads are quarantined with a reason, hook still exit
     return files.length >= 2 ? files : undefined;
   });
   const texts = reasons.map((n) => readFileSync(join(q, n), "utf8").trim()).sort();
-  assert.deepEqual(texts, ["empty last_assistant_message", "hook_event_name SubagentStop"]);
+  assert.deepEqual(texts, ["empty reply text", "hook_event_name SubagentStop"]);
 });
 
 test("hook fuzz: junk, empty, huge stdin never breaks the agent", () => {

@@ -1,0 +1,11 @@
+{
+  "conversation_id": "c0d1e2f3-0000-4000-8000-000000000001",
+  "generation_id": "a1b2c3d4-0000-4000-8000-000000000002",
+  "model": "claude-opus-5-5",
+  "hook_event_name": "afterAgentResponse",
+  "cursor_version": "3.25.6",
+  "workspace_roots": ["/Users/me/code/x"],
+  "user_email": null,
+  "transcript_path": null,
+  "text": "The flaky test waited on a fixed sleep. It now waits for the server's ready line, and passed twenty runs in a row."
+}
