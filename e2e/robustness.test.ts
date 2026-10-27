@@ -234,11 +234,13 @@ test("inbox order is the same before and after a restart for same-millisecond ca
       "01M4P00000000000000000000D",
       "01M4P00000000000000000000E",
     ];
+    const capturedAt = new Date().toISOString();
     ids.forEach((id, i) => {
       const env = {
         v: 1,
         agent: "claude-code",
-        received_at: "2026-10-11T10:00:00.000Z",
+        // Same millisecond for all five, and recent: the inbox prunes items past its age limit.
+        received_at: capturedAt,
         cwd: "/tmp",
         host: { bundle_id: null, entrypoint: null, term_program: null },
         argv: [],
@@ -248,17 +250,25 @@ test("inbox order is the same before and after a restart for same-millisecond ca
     });
     const order = async () => {
       const d = spawn(BIN, ["daemon", "run"], { env: { ...hookEnv(home) }, stdio: "ignore" });
-      const c = await waitFor(async () =>
-        connect(join(home, "vodcad.sock"), { client: "test", version: "0" }).catch(() => undefined),
-      );
-      const list = await waitFor(async () => {
-        const l = await c.request<ItemSummary[]>("inbox.list", { limit: 10 });
-        return l.length === 5 ? l : undefined;
-      });
-      await c.request("shutdown");
-      c.close();
-      await new Promise<void>((r) => d.once("exit", () => r()));
-      return list.map((i) => i.id);
+      const exited = new Promise<void>((r) => d.once("exit", () => r()));
+      try {
+        const c = await waitFor(async () =>
+          connect(join(home, "vodcad.sock"), { client: "test", version: "0" }).catch(
+            () => undefined,
+          ),
+        );
+        const list = await waitFor(async () => {
+          const l = await c.request<ItemSummary[]>("inbox.list", { limit: 10 });
+          return l.length === 5 ? l : undefined;
+        });
+        await c.request("shutdown");
+        c.close();
+        await exited;
+        return list.map((i) => i.id);
+      } finally {
+        // A failed wait must fail the test, not leave a daemon keeping the run alive.
+        if (d.exitCode === null && d.signalCode === null) d.kill("SIGKILL");
+      }
     };
     const first = await order();
     const second = await order();
