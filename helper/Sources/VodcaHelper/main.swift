@@ -12,10 +12,13 @@ case "run", nil:
     if ProcessInfo.processInfo.environment["VODCA_LOG"] == "debug" { Log.level = .debug }
     let paths = Paths.resolve()
     Log.info("helper starting", ["version": helperVersion, "socket": paths.socket, "pid": Int(getpid())])
-    let client = HelperClient(paths: paths, version: helperVersion)
-    client.start()
     let app = NSApplication.shared
     app.setActivationPolicy(.accessory)
+    // M7: menu bar item, floating player, Now Playing. Created on the main thread before the run loop.
+    let player = MainActor.assumeIsolated { PlayerController() }
+    let client = HelperClient(paths: paths, version: helperVersion, player: player)
+    client.bindPlayer()
+    client.start()
     signal(SIGTERM) { _ in exit(0) }
     signal(SIGINT) { _ in exit(0) }
     app.run()
