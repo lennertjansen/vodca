@@ -2,6 +2,16 @@ import { existsSync, readFileSync } from "node:fs";
 import { parse } from "smol-toml";
 import { z } from "zod";
 
+/** `[capture.sources.<agent>]`: unset keys fall back to `[capture]`. `enabled = false` drops the agent's replies. */
+export const SourceRuleSchema = z
+  .object({
+    enabled: z.boolean().optional(),
+    auto_play: z.boolean().optional(),
+    chime: z.boolean().optional(),
+  })
+  .strict();
+export type SourceRule = z.infer<typeof SourceRuleSchema>;
+
 export const ConfigSchema = z.object({
   tts: z
     .object({
@@ -20,8 +30,13 @@ export const ConfigSchema = z.object({
       skip_seconds: z.number().positive().max(60).default(10),
     })
     .prefault({}),
+  /** Spec 00, M6: what happens when a reply is captured. Per-agent rules override the defaults. */
   capture: z
-    .object({ auto_play: z.boolean().default(false), chime: z.boolean().default(false) })
+    .object({
+      auto_play: z.boolean().default(false),
+      chime: z.boolean().default(false),
+      sources: z.record(z.string(), SourceRuleSchema).default({}),
+    })
     .prefault({}),
   speech: z
     .object({
@@ -33,6 +48,8 @@ export const ConfigSchema = z.object({
     .object({
       max_item_chars: z.number().int().positive().default(20000),
       daily_char_budget: z.number().int().nonnegative().default(0),
+      /** Replies waiting to auto-play; past this, new ones are captured but not queued. */
+      max_queue: z.number().int().min(0).max(100).default(10),
     })
     .prefault({}),
   /** Provisional defaults: ctrl+alt+cmd keeps clear of Wispr Flow's ctrl+alt chords. Empty string disables. */
@@ -75,11 +92,6 @@ export function loadConfig(path: string): LoadedConfig {
     return { config: ConfigSchema.parse({}), warnings };
   }
   for (const key of unknownKeys(raw, ConfigSchema)) warnings.push(`config: unknown key ${key}`);
-  // Spec 00: capture policy lands in M6. Enabling it now has no effect, say so.
-  if (parsed.data.capture.auto_play)
-    warnings.push("config: capture.auto_play is not implemented yet, ignored");
-  if (parsed.data.capture.chime)
-    warnings.push("config: capture.chime is not implemented yet, ignored");
   return { config: parsed.data, warnings };
 }
 

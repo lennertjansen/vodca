@@ -282,6 +282,7 @@ function formatState(s: State): string {
     `playback  ${p.status}${p.item_id ? ` ${p.item_id} seg ${p.segment} frame ${p.frame} rate ${p.rate}` : ""}${p.paused_reason ? ` (${p.paused_reason})` : ""}`,
     `sink      ${s.sink.connected ? `connected (${s.sink.client})` : "none"}`,
     `latest    ${s.latest_item_id ?? "none"}`,
+    `queue     ${s.queue.length ? s.queue.join(" ") : "empty"}`,
     `usage     ${s.usage.chars_today} chars today, ${s.usage.chars_month} this month`,
   ].join("\n");
 }
