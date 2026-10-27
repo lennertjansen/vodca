@@ -98,6 +98,10 @@ export class Spool {
       return false;
     }
     if (!mapped.ok) {
+      if (mapped.skip) {
+        this.drop(name, path, mapped.reason);
+        return false;
+      }
       this.quarantine(name, path, mapped.reason);
       return false;
     }
@@ -125,6 +129,15 @@ export class Spool {
     });
     this.o.onItem?.(item.id);
     return true;
+  }
+
+  private drop(name: string, path: string, reason: string): void {
+    try {
+      unlinkSync(path);
+    } catch (e) {
+      this.o.log.warn("spool: drop failed", { file: name, error: String(e) });
+    }
+    this.o.log.debug("spool: dropped", { file: name, reason });
   }
 
   private quarantine(name: string, path: string, reason: string): void {
