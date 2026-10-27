@@ -61,6 +61,16 @@ test("non-Stop and empty payloads are quarantined with a reason, hook still exit
   assert.deepEqual(texts, ["empty reply text", "hook_event_name SubagentStop"]);
 });
 
+test("Cursor's replay of Claude Code hooks is dropped, not quarantined", async () => {
+  const q = join(h.home, "spool", "quarantine");
+  const before = readdirSync(q).length;
+  const r = h.run(["hook", "claude-code"], fixture("hooks/claude-code/cursor-replay-ignored.json"));
+  assert.equal(r.code, 0);
+  const spool = join(h.home, "spool");
+  await waitFor(async () => readdirSync(spool).filter((n) => n.endsWith(".json")).length === 0);
+  assert.equal(readdirSync(q).length, before, "nothing new in quarantine");
+});
+
 test("hook fuzz: junk, empty, huge stdin never breaks the agent", () => {
   const cases = ["", "not json at all", "{", "\u0000\u0001\u0002", "x".repeat(5 * 1024 * 1024)];
   for (const input of cases) {

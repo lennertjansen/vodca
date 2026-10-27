@@ -1,9 +1,13 @@
 import { createHash } from "node:crypto";
 import type { Envelope, Item } from "vodca-client";
 
+/**
+ * `skip`: a payload vodca knows and never wants (Cursor replaying Claude Code hooks). Dropped
+ * quietly instead of quarantined, so quarantine only holds what needs a look.
+ */
 export type Mapped =
   | { ok: true; item: Omit<Item, "id" | "received_at"> }
-  | { ok: false; reason: string };
+  | { ok: false; reason: string; skip?: true };
 
 /** The payload as an object, or the reason it is not one. */
 export function payloadOf(env: Envelope): Record<string, unknown> | string {
