@@ -1,7 +1,7 @@
 import AppKit
 import Foundation
 
-let helperVersion = "0.0.0"
+let helperVersion = "0.1.0"
 
 let args = Array(CommandLine.arguments.dropFirst())
 switch args.first {
