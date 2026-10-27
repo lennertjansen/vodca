@@ -66,16 +66,19 @@ test("hook median latency stays inside the 50 ms budget", () => {
 test("oversized stdin is capped without copying it repeatedly", () => {
   const home = mkdtempSync(join(tmpdir(), "vodca-e2e-cap-"));
   try {
-    const t = performance.now();
-    const r = spawnSync(BIN, ["hook", "claude-code"], {
-      env: hookEnv(home),
-      input: "x".repeat(32 * 1024 * 1024),
-    });
-    const ms = performance.now() - t;
-    assert.equal(r.status, 0);
-    assert.ok(ms < 250, `32 MiB took ${ms.toFixed(0)} ms`);
+    const input = "x".repeat(32 * 1024 * 1024);
+    // Best of three: repeated copying slows every run, a busy machine only some (review 10).
+    const times: number[] = [];
+    for (let i = 0; i < 3; i++) {
+      const t = performance.now();
+      const r = spawnSync(BIN, ["hook", "claude-code"], { env: hookEnv(home), input });
+      times.push(performance.now() - t);
+      assert.equal(r.status, 0);
+    }
+    const best = Math.min(...times);
+    assert.ok(best < 250, `32 MiB took ${times.map((t) => t.toFixed(0)).join(", ")} ms`);
     const files = readdirSync(join(home, "spool")).filter((n) => n.endsWith(".json"));
-    assert.equal(files.length, 1);
+    assert.equal(files.length, 3);
     const env = JSON.parse(readFileSync(join(home, "spool", files[0] ?? ""), "utf8"));
     assert.equal(env.payload_raw.length, 4 * 1024 * 1024);
   } finally {

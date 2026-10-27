@@ -22,6 +22,11 @@ export interface PlaybackOptions {
   /** Spec 04: a last redaction pass on every text field sent to the provider. Default on. */
   redact?: () => boolean;
   onPosition?: (p: Position) => void;
+  /**
+   * The sink played an item to its end (review 10). Not called for stop, seek past the end, an
+   * item with nothing to say, or an error: only this moves the auto-play queue on.
+   */
+  onFinished?: (itemId: string) => void;
   persistAnchor?: (itemId: string, anchor: Anchor | null) => void;
   /** Spec 06: 100 ms chunks. */
   chunkFrames?: number;
@@ -113,10 +118,26 @@ export class PlaybackController {
 
   /** Play an item from the start, or from an anchor inside it. Replaces any current playback. */
   play(item: Item, from?: Anchor): Promise<void> {
-    return this.serial(() => this.doPlay(item, from));
+    return this.serial(async () => {
+      await this.doPlay(item, from);
+    });
   }
 
-  private async doPlay(item: Item, from?: Anchor): Promise<void> {
+  /**
+   * Auto-play (spec 00, M6): plays only if nothing is playing, starting or paused, decided inside
+   * the command queue so a manual play that is still starting always wins (review 10).
+   */
+  playIfIdle(item: Item, from?: Anchor): Promise<"started" | "busy" | "empty"> {
+    return this.serial(async () => {
+      const st = this.o.state.get().playback.status;
+      if (this.session || st === "playing" || st === "loading" || st === "paused" || st === "error")
+        return "busy";
+      return (await this.doPlay(item, from)) ? "started" : "empty";
+    });
+  }
+
+  /** False when the item renders to nothing to say. */
+  private async doPlay(item: Item, from?: Anchor): Promise<boolean> {
     {
       const sink = this.o.sink();
       if (!sink) throw new NoSinkError();
@@ -127,7 +148,7 @@ export class PlaybackController {
       const script = this.o.scriptOf(item);
       if (script.segments.length === 0) {
         this.setPlayback({ ...idlePlayback(this.speed()), status: "ended", item_id: item.id });
-        return;
+        return false;
       }
       const session: Session = {
         id: `${item.id}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
@@ -150,6 +171,7 @@ export class PlaybackController {
       const rate = this.speed();
       if (rate !== 1) await sink.rate(session.id, rate);
       this.startFeed(session, start.segment, start.text_cp, false);
+      return true;
     }
   }
 
@@ -707,6 +729,7 @@ export class PlaybackController {
         break;
     }
     this.setPlayback(pb);
+    if (e.state === "ended") this.o.onFinished?.(s.item.id);
   }
 
   private handleSinkGone(): void {
