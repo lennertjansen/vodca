@@ -52,6 +52,8 @@ export const ConfigSchema = z.object({
       max_queue: z.number().int().min(0).max(100).default(10),
     })
     .prefault({}),
+  /** M7: `auto` shows the floating player when playback starts and hides it after; `manual` only from the menu bar. */
+  player: z.object({ show: z.enum(["auto", "manual"]).default("auto") }).prefault({}),
   /** Provisional defaults: ctrl+alt+cmd keeps clear of Wispr Flow's ctrl+alt chords. Empty string disables. */
   hotkeys: z
     .object({

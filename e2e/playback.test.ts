@@ -124,6 +124,10 @@ test("hotkey RPCs: config, helper report, toggle from idle plays latest, speed s
   };
   assert.equal(hk.hotkeys["speak_selection"], "ctrl+alt+cmd+s");
   assert.equal(hk.skip_seconds, 10);
+  // M7: the player's settings, and the state and position stream it follows.
+  const pc = (await sink.client.request("player.config")) as { show: string; rate_steps: number[] };
+  assert.equal(pc.show, "auto");
+  assert.deepEqual(pc.rate_steps, [1, 1.1, 1.25, 1.4]);
   await sink.client.request("helper.report", {
     version: "test",
     accessibility: false,
