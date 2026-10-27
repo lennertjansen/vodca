@@ -112,7 +112,7 @@ export class Daemon {
         this.state.update((s) => ({ ...s, latest_item_id: id }));
         const item = this.inbox.get(id);
         // The spool can drain before the policy exists (constructor order); those are boot catch-up.
-        if (item) this.policy?.captured(item);
+        if (item) void this.policy?.captured(item);
       },
       accept: (agent) => ruleFor(this.config, agent).enabled,
     });
@@ -145,25 +145,27 @@ export class Daemon {
       redact: () => this.config.speech.redact,
       onPosition: (p) => this.server.broadcast("position", p),
       persistAnchor: (id, a) => this.inbox.setLastPosition(id, a),
+      onFinished: () => void this.policy.finished(),
     });
     this.policy = new Policy({
       config: () => this.config,
       log: opts.log,
-      status: () => this.state.get().playback.status,
+      idle: () => {
+        const st = this.state.get().playback.status;
+        return st === "idle" || st === "ended";
+      },
       charsToday: () => this.state.get().usage.chars_today,
       getItem: (id) => this.inbox.get(id),
-      play: (item) => this.startPlayback(item, this.resumePoint(item)),
+      playIfIdle: async (item) => {
+        try {
+          return await this.playback.playIfIdle(item, this.resumePoint(item));
+        } catch (e) {
+          opts.log.warn("policy: auto-play failed", { id: item.id, error: String(e) });
+          return "failed";
+        }
+      },
       chime: () => this.helperConn?.link.notify("chime", {}),
       onQueue: (queue) => this.state.update((s) => ({ ...s, queue })),
-    });
-    let lastStatus = this.state.get().playback.status;
-    this.state.on("change", (s) => {
-      const next = s.playback.status;
-      if (next !== lastStatus) {
-        const prev = lastStatus;
-        lastStatus = next;
-        this.policy.statusChanged(prev, next);
-      }
     });
     this.stopped = new Promise((r) => {
       this.resolveStopped = r;
