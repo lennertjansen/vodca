@@ -19,7 +19,7 @@ final class PlayerPanel: NSPanel {
         backgroundColor = .clear
         hasShadow = true
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
-        let host = FirstClickHostingView(rootView: PlayerView(store: store, close: { [weak self] in self?.dismiss() }))
+        let host = FirstClickHostingView(rootView: PlayerView(store: store, close: { [weak self] in self?.userClosed() }))
         host.frame = NSRect(x: 0, y: 0, width: 380, height: 330)
         contentView = host
     }
@@ -27,20 +27,32 @@ final class PlayerPanel: NSPanel {
     /// Told when the user closes it, so auto-show can wait for the next item.
     var onDismiss: (() -> Void)?
 
+    /// What was asked for last. A fade that finishes after a newer request never overrules it (review 11).
+    private(set) var wantVisible = false
+
     func present() {
+        wantVisible = true
         if !isVisible {
             positionOnce()
             alphaValue = 0
             orderFrontRegardless()
-            NSAnimationContext.runAnimationGroup { $0.duration = 0.15; animator().alphaValue = 1 }
+        }
+        NSAnimationContext.runAnimationGroup { $0.duration = 0.15; animator().alphaValue = 1 }
+    }
+
+    /// Hides it; the controller's own hide after playback ends.
+    func dismiss() {
+        wantVisible = false
+        NSAnimationContext.runAnimationGroup({ $0.duration = 0.15; animator().alphaValue = 0 }) { [weak self] in
+            guard let self, !self.wantVisible else { return }
+            self.orderOut(nil)
         }
     }
 
-    func dismiss() {
+    /// The close button: hides it and tells the controller the user asked.
+    func userClosed() {
         onDismiss?()
-        NSAnimationContext.runAnimationGroup({ $0.duration = 0.15; animator().alphaValue = 0 }) { [weak self] in
-            self?.orderOut(nil)
-        }
+        dismiss()
     }
 
     private var placed = false

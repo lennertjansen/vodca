@@ -1,5 +1,4 @@
 import AppKit
-import Combine
 import MediaPlayer
 
 /// The app face of the helper (M7): menu bar item, floating player, Now Playing and media keys.
@@ -9,7 +8,6 @@ final class PlayerController: NSObject, NSMenuDelegate {
     let store = PlayerStore()
     private lazy var panel = PlayerPanel(store: store)
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-    private var bag: Set<AnyCancellable> = []
     private var hideWork: DispatchWorkItem?
     /// The panel showed itself for this item; a manual close keeps it hidden until the next item.
     private var autoShownFor: String?
@@ -30,10 +28,8 @@ final class PlayerController: NSObject, NSMenuDelegate {
             self.closedFor = self.store.playback.itemId
         }
         updateIcon()
-        store.$playback
-            .removeDuplicates()
-            .sink { [weak self] pb in self?.playbackChanged(pb) }
-            .store(in: &bag)
+        // After the store has applied a state, never before: reactions read one snapshot (review 11).
+        store.onApply = { [weak self] in self?.update() }
         setUpRemoteCommands()
     }
 
@@ -41,20 +37,51 @@ final class PlayerController: NSObject, NSMenuDelegate {
 
     func connectionChanged(_ up: Bool) {
         store.connected = up
-        updateIcon()
+        // Nothing in flight survives a connection; a reconnect refetches what is shown (review 11).
+        requestedItem = nil
+        lastLatest = nil
+        if up { update() } else { updateIcon() }
     }
 
-    private var lastItem: String?
+    /// The transcript for an item arrived. Ignored unless it is still the one to show.
+    func itemLoaded(_ item: PlayerItem) {
+        if requestedItem == item.id { requestedItem = nil }
+        guard item.id == store.shownItemId else { return }
+        retries[item.id] = nil
+        store.item = item
+        updateNowPlaying()
+    }
+
+    /// The transcript request failed or was lost: try again a few times, backing off.
+    func itemFetchFailed(_ id: String) {
+        if requestedItem == id { requestedItem = nil }
+        let n = (retries[id] ?? 0) + 1
+        retries[id] = n
+        guard n <= 3 else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + Double(1 << (n - 1))) { [weak self] in
+            guard let self, self.store.connected else { return }
+            self.ensureItem()
+        }
+    }
+
+    /// The id asked for and not answered yet; at most one at a time.
+    private var requestedItem: String?
+    private var retries: [String: Int] = [:]
     private var lastLatest: String?
 
-    private func playbackChanged(_ pb: PlaybackInfo) {
+    private func ensureItem() {
+        guard store.connected, let id = store.shownItemId, store.item?.id != id, requestedItem != id else { return }
+        requestedItem = id
+        fetchItem(id)
+    }
+
+    /// Everything that follows from the state the store holds right now.
+    private func update() {
+        let pb = store.playback
         updateIcon()
         updateNowPlaying()
-        if let id = store.shownItemId, id != store.item?.id, id != lastItem {
-            lastItem = id
-            fetchItem(id)
-        }
-        if pb.latestItemId != lastLatest {
+        ensureItem()
+        if store.connected, pb.latestItemId != lastLatest {
             lastLatest = pb.latestItemId
             fetchInbox()
         }
@@ -83,7 +110,7 @@ final class PlayerController: NSObject, NSMenuDelegate {
     }
 
     func togglePanel() {
-        if panel.isVisible { panel.dismiss() } else { closedFor = nil; panel.present() }
+        if panel.isVisible { panel.userClosed() } else { closedFor = nil; panel.present() }
     }
 
     // MARK: menu bar

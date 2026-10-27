@@ -100,9 +100,11 @@ struct PlayerView: View {
 
     private var controls: some View {
         HStack(spacing: 14) {
-            IconButton(symbol: "gobackward.\(Int(store.skipSeconds))", help: "Back \(Int(store.skipSeconds)) s") { store.back() }
+            IconButton(symbol: SkipControl.symbol(forward: false, seconds: store.skipSeconds),
+                       help: SkipControl.help(forward: false, seconds: store.skipSeconds)) { store.back() }
             IconButton(symbol: store.playback.isActive ? "pause.fill" : "play.fill", help: "Play or pause", size: 22) { store.toggle() }
-            IconButton(symbol: "goforward.\(Int(store.skipSeconds))", help: "Forward \(Int(store.skipSeconds)) s") { store.forward() }
+            IconButton(symbol: SkipControl.symbol(forward: true, seconds: store.skipSeconds),
+                       help: SkipControl.help(forward: true, seconds: store.skipSeconds)) { store.forward() }
             IconButton(symbol: "stop.fill", help: "Stop") { store.stop() }
             Spacer()
             Menu {
@@ -118,6 +120,23 @@ struct PlayerView: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
+    }
+}
+
+/// Skip button icon and help for any `skip_seconds`: numbered symbols exist only for some
+/// intervals, everything else gets the plain arrow (review 11).
+enum SkipControl {
+    static let numbered: Set<Int> = [5, 10, 15, 30, 45, 60]
+
+    static func symbol(forward: Bool, seconds: Double) -> String {
+        let base = forward ? "goforward" : "gobackward"
+        let whole = Int(seconds)
+        return Double(whole) == seconds && numbered.contains(whole) ? "\(base).\(whole)" : base
+    }
+
+    static func help(forward: Bool, seconds: Double) -> String {
+        let n = seconds == seconds.rounded() ? String(Int(seconds)) : String(format: "%g", seconds)
+        return "\(forward ? "Forward" : "Back") \(n) s"
     }
 }
 

@@ -37,11 +37,21 @@ final class HelperClient {
         }
     }
 
+    /// Answers go to the controller, which ignores them unless the item is still the one shown.
+    /// A reply from a connection that has since closed counts as a failure (review 11).
     private func fetchItem(_ id: String) {
         queue.async { [weak self] in
-            self?.connection?.request("inbox.get", ["id": id]) { r in
-                guard case .success(let v) = r, let item = Wire.item(v) else { return }
-                self?.onMain { $0.store.item = item }
+            guard let self, let conn = self.connection else {
+                self?.onMain { $0.itemFetchFailed(id) }
+                return
+            }
+            conn.request("inbox.get", ["id": id]) { [weak self] r in
+                guard let self else { return }
+                if self.connection === conn, case .success(let v) = r, let item = Wire.item(v) {
+                    self.onMain { $0.itemLoaded(item) }
+                } else {
+                    self.onMain { $0.itemFetchFailed(id) }
+                }
             }
         }
     }

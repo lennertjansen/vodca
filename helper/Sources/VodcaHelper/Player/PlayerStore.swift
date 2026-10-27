@@ -18,8 +18,16 @@ final class PlayerStore: ObservableObject {
     /// Sends an RPC to the daemon. Set by the helper client.
     var send: (_ method: String, _ params: [String: Any]?) -> Void = { _, _ in }
 
-    /// The item the transcript shows: the one playing, else the latest.
-    var shownItemId: String? { playback.itemId ?? playback.latestItemId }
+    /// Called after every applied daemon state, so reactions read the new value (review 11).
+    var onApply: () -> Void = {}
+
+    /// The item the transcript shows and the play button plays: the playback item while it is
+    /// playing, starting, paused or failed, else the latest reply (review 11).
+    var shownItemId: String? {
+        let live = ["playing", "loading", "paused", "error"].contains(playback.status)
+        if live, let id = playback.itemId { return id }
+        return playback.latestItemId ?? playback.itemId
+    }
 
     /// Code point of the current segment's text that is being spoken, or nil if this item is not playing.
     var currentTextCp: Int? {
@@ -41,6 +49,7 @@ final class PlayerStore: ObservableObject {
 
     func apply(state: [String: Any]) {
         playback = Wire.playback(state: state)
+        onApply()
     }
 
     func apply(position p: [String: Any]) {
