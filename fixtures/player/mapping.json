@@ -1,0 +1,293 @@
+{
+  "source": "## Done 🎉\n\nI moved `parseHttpRequest` into [the parser](https://example.com/p) and added two tests.\n\n```ts\nconst skipped = true;\n```\n\nNext: wire it into the daemon. Then **ship** it, 👍 tonight.",
+  "segments": [
+    {
+      "index": 0,
+      "text": "Done 🎉",
+      "src_start": 3,
+      "src_end": 9,
+      "spans": [
+        {
+          "text_start": 0,
+          "src_start": 3,
+          "length": 6
+        }
+      ]
+    },
+    {
+      "index": 1,
+      "text": "I moved parse Http Request into the parser and added two tests. Next: wire it into the daemon. Then ship it, 👍 tonight.",
+      "src_start": 11,
+      "src_end": 193,
+      "spans": [
+        {
+          "text_start": 0,
+          "src_start": 11,
+          "length": 8
+        },
+        {
+          "text_start": 8,
+          "src_start": 20,
+          "length": 5
+        },
+        {
+          "text_start": 14,
+          "src_start": 25,
+          "length": 4
+        },
+        {
+          "text_start": 19,
+          "src_start": 29,
+          "length": 7
+        },
+        {
+          "text_start": 26,
+          "src_start": 37,
+          "length": 6
+        },
+        {
+          "text_start": 32,
+          "src_start": 44,
+          "length": 10
+        },
+        {
+          "text_start": 42,
+          "src_start": 78,
+          "length": 21
+        },
+        {
+          "text_start": 64,
+          "src_start": 134,
+          "length": 30
+        },
+        {
+          "text_start": 95,
+          "src_start": 165,
+          "length": 5
+        },
+        {
+          "text_start": 100,
+          "src_start": 172,
+          "length": 4
+        },
+        {
+          "text_start": 104,
+          "src_start": 178,
+          "length": 15
+        }
+      ]
+    }
+  ],
+  "cases": [
+    {
+      "segment": 0,
+      "offset_cp": 3,
+      "text_cp": 0
+    },
+    {
+      "segment": 0,
+      "offset_cp": 6,
+      "text_cp": 3
+    },
+    {
+      "segment": 1,
+      "offset_cp": 11,
+      "text_cp": 0
+    },
+    {
+      "segment": 1,
+      "offset_cp": 14,
+      "text_cp": 3
+    },
+    {
+      "segment": 1,
+      "offset_cp": 17,
+      "text_cp": 6
+    },
+    {
+      "segment": 1,
+      "offset_cp": 21,
+      "text_cp": 9
+    },
+    {
+      "segment": 1,
+      "offset_cp": 24,
+      "text_cp": 12
+    },
+    {
+      "segment": 1,
+      "offset_cp": 26,
+      "text_cp": 15
+    },
+    {
+      "segment": 1,
+      "offset_cp": 29,
+      "text_cp": 19
+    },
+    {
+      "segment": 1,
+      "offset_cp": 31,
+      "text_cp": 21
+    },
+    {
+      "segment": 1,
+      "offset_cp": 34,
+      "text_cp": 24
+    },
+    {
+      "segment": 1,
+      "offset_cp": 38,
+      "text_cp": 27
+    },
+    {
+      "segment": 1,
+      "offset_cp": 41,
+      "text_cp": 30
+    },
+    {
+      "segment": 1,
+      "offset_cp": 45,
+      "text_cp": 33
+    },
+    {
+      "segment": 1,
+      "offset_cp": 48,
+      "text_cp": 36
+    },
+    {
+      "segment": 1,
+      "offset_cp": 51,
+      "text_cp": 39
+    },
+    {
+      "segment": 1,
+      "offset_cp": 78,
+      "text_cp": 42
+    },
+    {
+      "segment": 1,
+      "offset_cp": 81,
+      "text_cp": 45
+    },
+    {
+      "segment": 1,
+      "offset_cp": 84,
+      "text_cp": 48
+    },
+    {
+      "segment": 1,
+      "offset_cp": 87,
+      "text_cp": 51
+    },
+    {
+      "segment": 1,
+      "offset_cp": 90,
+      "text_cp": 54
+    },
+    {
+      "segment": 1,
+      "offset_cp": 93,
+      "text_cp": 57
+    },
+    {
+      "segment": 1,
+      "offset_cp": 96,
+      "text_cp": 60
+    },
+    {
+      "segment": 1,
+      "offset_cp": 99,
+      "text_cp": 64
+    },
+    {
+      "segment": 1,
+      "offset_cp": 136,
+      "text_cp": 66
+    },
+    {
+      "segment": 1,
+      "offset_cp": 139,
+      "text_cp": 69
+    },
+    {
+      "segment": 1,
+      "offset_cp": 142,
+      "text_cp": 72
+    },
+    {
+      "segment": 1,
+      "offset_cp": 145,
+      "text_cp": 75
+    },
+    {
+      "segment": 1,
+      "offset_cp": 148,
+      "text_cp": 78
+    },
+    {
+      "segment": 1,
+      "offset_cp": 151,
+      "text_cp": 81
+    },
+    {
+      "segment": 1,
+      "offset_cp": 154,
+      "text_cp": 84
+    },
+    {
+      "segment": 1,
+      "offset_cp": 157,
+      "text_cp": 87
+    },
+    {
+      "segment": 1,
+      "offset_cp": 160,
+      "text_cp": 90
+    },
+    {
+      "segment": 1,
+      "offset_cp": 163,
+      "text_cp": 93
+    },
+    {
+      "segment": 1,
+      "offset_cp": 166,
+      "text_cp": 96
+    },
+    {
+      "segment": 1,
+      "offset_cp": 169,
+      "text_cp": 99
+    },
+    {
+      "segment": 1,
+      "offset_cp": 174,
+      "text_cp": 102
+    },
+    {
+      "segment": 1,
+      "offset_cp": 179,
+      "text_cp": 105
+    },
+    {
+      "segment": 1,
+      "offset_cp": 182,
+      "text_cp": 108
+    },
+    {
+      "segment": 1,
+      "offset_cp": 185,
+      "text_cp": 111
+    },
+    {
+      "segment": 1,
+      "offset_cp": 188,
+      "text_cp": 114
+    },
+    {
+      "segment": 1,
+      "offset_cp": 191,
+      "text_cp": 117
+    }
+  ]
+}
