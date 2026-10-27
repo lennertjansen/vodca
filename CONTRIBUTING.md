@@ -21,7 +21,7 @@ cd helper && swift build && swift test
 
 ```sh
 pnpm build:bin                                  # dist/vodca
-helper=$(packaging/sign-helper.sh)              # release helper, Developer ID signed
+helper=$(packaging/build-app.sh)               # dist/VoDCA.app: menu bar app + player, Developer ID signed
 ./dist/vodca daemon install
 ./dist/vodca helper install --bin "$helper"
 ./dist/vodca hooks install claude-code
