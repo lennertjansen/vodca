@@ -57,6 +57,15 @@ export const methods = {
       skip_seconds: z.number().positive(),
     }),
   },
+  /** M7: what the player in the helper needs from config. */
+  "player.config": {
+    params: Empty,
+    result: z.object({
+      show: z.enum(["auto", "manual"]),
+      rate_steps: z.array(z.number()),
+      skip_seconds: z.number().positive(),
+    }),
+  },
   "helper.report": { params: HelperReportSchema, result: Ok },
   pause: { params: Empty, result: StateSchema },
   resume: { params: Empty, result: StateSchema },

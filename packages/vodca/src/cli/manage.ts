@@ -26,9 +26,12 @@ export function selfCommand(): string[] {
   return [exe, resolve(script)];
 }
 
+/** VoDCA.app next to the CLI (M7), else the bare helper binary. */
 export function defaultHelperPath(): string {
   const [exe] = selfCommand();
-  return join(dirname(exe ?? ""), "vodca-helper");
+  const dir = dirname(exe ?? "");
+  const app = join(dir, "VoDCA.app", "Contents", "MacOS", "vodca-helper");
+  return existsSync(app) ? app : join(dir, "vodca-helper");
 }
 
 export interface Out {

@@ -2385,6 +2385,41 @@
       ],
       "additionalProperties": false
     },
+    "player.config.params": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "player.config.result": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "show": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "manual"
+          ]
+        },
+        "rate_steps": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          }
+        },
+        "skip_seconds": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        }
+      },
+      "required": [
+        "show",
+        "rate_steps",
+        "skip_seconds"
+      ],
+      "additionalProperties": false
+    },
     "helper.report.params": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",

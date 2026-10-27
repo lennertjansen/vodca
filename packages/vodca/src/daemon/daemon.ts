@@ -328,6 +328,11 @@ export class Daemon {
       hotkeys: this.config.hotkeys,
       skip_seconds: this.config.playback.skip_seconds,
     }));
+    s.on("player.config", () => ({
+      show: this.config.player.show,
+      rate_steps: this.config.playback.rate_steps,
+      skip_seconds: this.config.playback.skip_seconds,
+    }));
     s.on("helper.report", (p, conn) => {
       const r = HelperReportSchema.safeParse(p);
       if (!r.success) throw new RpcFault(ErrorCode.invalidParams, "invalid helper report");

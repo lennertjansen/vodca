@@ -14,10 +14,70 @@ final class HelperClient {
     private var skipSeconds: Double = 10
     private var accessibility = false
     private var trustTimer: DispatchSourceTimer?
+    /// M7: the app face. Main actor; reached through `onMain`.
+    private let player: PlayerController?
 
-    init(paths: Paths, version: String) {
+    init(paths: Paths, version: String, player: PlayerController? = nil) {
         self.paths = paths
         self.version = version
+        self.player = player
+    }
+
+    private func onMain(_ body: @escaping @MainActor (PlayerController) -> Void) {
+        guard let player else { return }
+        Task { @MainActor in body(player) }
+    }
+
+    /// Hooks the player's commands and fetches to this connection's queue.
+    func bindPlayer() {
+        onMain { [weak self] p in
+            p.store.send = { method, params in self?.send(method, params) }
+            p.fetchItem = { id in self?.fetchItem(id) }
+            p.fetchInbox = { self?.fetchInbox() }
+        }
+    }
+
+    /// Answers go to the controller, which ignores them unless the item is still the one shown.
+    /// A reply from a connection that has since closed counts as a failure (review 11).
+    private func fetchItem(_ id: String) {
+        queue.async { [weak self] in
+            guard let self, let conn = self.connection else {
+                self?.onMain { $0.itemFetchFailed(id) }
+                return
+            }
+            conn.request("inbox.get", ["id": id]) { [weak self] r in
+                guard let self else { return }
+                if self.connection === conn, case .success(let v) = r, let item = Wire.item(v) {
+                    self.onMain { $0.itemLoaded(item) }
+                } else {
+                    self.onMain { $0.itemFetchFailed(id) }
+                }
+            }
+        }
+    }
+
+    private func fetchInbox() {
+        queue.async { [weak self] in
+            self?.connection?.request("inbox.list", ["limit": 30]) { r in
+                guard case .success(let v) = r else { return }
+                let entries = Wire.inbox(v)
+                self?.onMain { $0.store.inbox = entries }
+            }
+        }
+    }
+
+    private func loadPlayerConfig(_ conn: JsonRpcConnection) {
+        conn.request("player.config") { [weak self] r in
+            guard case .success(let v) = r, let o = v as? [String: Any] else { return }
+            let show = o["show"] as? String ?? "auto"
+            let steps = (o["rate_steps"] as? [Any])?.compactMap(Wire.double) ?? [1]
+            let skip = Wire.double(o["skip_seconds"]) ?? 10
+            self?.onMain { p in
+                p.store.show = show
+                p.store.rateSteps = steps
+                p.store.skipSeconds = skip
+            }
+        }
     }
 
     func start() {
@@ -28,9 +88,14 @@ final class HelperClient {
         let conn = JsonRpcConnection(socketPath: paths.socket, queue: queue)
         connection = conn
         conn.onRequest = { [weak self] id, method, params in self?.handle(id: id, method: method, params: params) }
-        conn.onNotification = { [weak self, weak conn] method, _ in
-            // Config reload in the daemon: chords and skip seconds may have changed.
-            if method == "config.changed", let self, let conn { self.loadHotkeys(conn) }
+        conn.onNotification = { [weak self, weak conn] method, params in
+            // Config reload in the daemon: chords, skip seconds and player settings may have changed.
+            if method == "config.changed", let self, let conn {
+                self.loadHotkeys(conn)
+                self.loadPlayerConfig(conn)
+            }
+            if method == "state", let params { self?.onMain { $0.store.apply(state: params) } }
+            if method == "position", let params { self?.onMain { $0.store.apply(position: params) } }
             // M6: a reply arrived while nothing plays and the agent's rule asks for a chime.
             if method == "chime" { DispatchQueue.main.async { NSSound(named: "Tink")?.play() } }
         }
@@ -39,6 +104,7 @@ final class HelperClient {
             Log.info("daemon connection closed, retrying", ["in_s": self.backoff])
             self.dropAllSinks()
             self.connection = nil
+            self.onMain { $0.connectionChanged(false) }
             self.queue.asyncAfter(deadline: .now() + self.backoff) { self.connect() }
             self.backoff = min(self.backoff * 2, 10)
         }
@@ -56,6 +122,16 @@ final class HelperClient {
                         else { Log.info("registered as sink", ["socket": self.paths.socket]) }
                     }
                     self.loadHotkeys(conn)
+                    // M7: the player follows state and position, and shows the inbox.
+                    self.loadPlayerConfig(conn)
+                    conn.request("subscribe") { _ in }
+                    conn.request("status") { r in
+                        guard case .success(let v) = r, let state = v as? [String: Any] else { return }
+                        self.onMain { p in
+                            p.connectionChanged(true)
+                            p.store.apply(state: state)
+                        }
+                    }
                 }
             }
         }
