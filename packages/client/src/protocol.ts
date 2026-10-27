@@ -97,6 +97,7 @@ export const PlaybackStatusSchema = z.enum([
   "ended",
   "error",
 ]);
+export type PlaybackStatus = z.infer<typeof PlaybackStatusSchema>;
 export const PausedReasonSchema = z.enum(["user", "device", "sleep", "underrun"]);
 
 export const PlaybackErrorSchema = z.object({ code: z.string(), message: z.string() });
@@ -147,6 +148,8 @@ export const StateSchema = z.object({
   sink: z.object({ connected: z.boolean(), client: z.string().nullable() }),
   helper: HelperReportSchema.nullable(),
   latest_item_id: z.string().nullable(),
+  /** M6: agent replies waiting to auto-play, oldest first. */
+  queue: z.array(z.string()),
   usage: z.object({
     chars_today: z.number().int(),
     chars_month: z.number().int(),

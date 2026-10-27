@@ -31,6 +31,8 @@ final class HelperClient {
         conn.onNotification = { [weak self, weak conn] method, _ in
             // Config reload in the daemon: chords and skip seconds may have changed.
             if method == "config.changed", let self, let conn { self.loadHotkeys(conn) }
+            // M6: a reply arrived while nothing plays and the agent's rule asks for a chime.
+            if method == "chime" { DispatchQueue.main.async { NSSound(named: "Tink")?.play() } }
         }
         conn.onClose = { [weak self] in
             guard let self else { return }

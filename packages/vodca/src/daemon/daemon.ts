@@ -22,6 +22,7 @@ import { VERSION } from "../version.ts";
 import { type Config, loadConfig } from "./config.ts";
 import { Inbox } from "./inbox.ts";
 import { InvalidPositionError, NoSinkError, PlaybackController } from "./playback.ts";
+import { Policy, ruleFor } from "./policy.ts";
 import { type Connection, RpcFault, RpcServer } from "./server.ts";
 import { Spool } from "./spool.ts";
 import { StateStore } from "./state.ts";
@@ -59,6 +60,7 @@ export class Daemon {
   readonly server: RpcServer;
   readonly playback: PlaybackController;
   readonly synth: Synthesizer;
+  readonly policy: Policy;
   config: Config;
   private readonly log: Logger;
   private readonly paths: Paths;
@@ -106,7 +108,13 @@ export class Daemon {
       quarantineDir: opts.paths.quarantine,
       inbox: this.inbox,
       log: opts.log,
-      onItem: (id) => this.state.update((s) => ({ ...s, latest_item_id: id })),
+      onItem: (id) => {
+        this.state.update((s) => ({ ...s, latest_item_id: id }));
+        const item = this.inbox.get(id);
+        // The spool can drain before the policy exists (constructor order); those are boot catch-up.
+        if (item) this.policy?.captured(item);
+      },
+      accept: (agent) => ruleFor(this.config, agent).enabled,
     });
     this.server = new RpcServer({
       socketPath: opts.paths.socket,
@@ -137,6 +145,25 @@ export class Daemon {
       redact: () => this.config.speech.redact,
       onPosition: (p) => this.server.broadcast("position", p),
       persistAnchor: (id, a) => this.inbox.setLastPosition(id, a),
+    });
+    this.policy = new Policy({
+      config: () => this.config,
+      log: opts.log,
+      status: () => this.state.get().playback.status,
+      charsToday: () => this.state.get().usage.chars_today,
+      getItem: (id) => this.inbox.get(id),
+      play: (item) => this.startPlayback(item, this.resumePoint(item)),
+      chime: () => this.helperConn?.link.notify("chime", {}),
+      onQueue: (queue) => this.state.update((s) => ({ ...s, queue })),
+    });
+    let lastStatus = this.state.get().playback.status;
+    this.state.on("change", (s) => {
+      const next = s.playback.status;
+      if (next !== lastStatus) {
+        const prev = lastStatus;
+        lastStatus = next;
+        this.policy.statusChanged(prev, next);
+      }
     });
     this.stopped = new Promise((r) => {
       this.resolveStopped = r;
@@ -313,6 +340,8 @@ export class Daemon {
       return { ok: true };
     });
     s.on("stop", async () => {
+      // Stop means quiet: nothing queued starts after it.
+      this.policy.clear();
       await this.playback.stop();
       return this.state.get();
     });

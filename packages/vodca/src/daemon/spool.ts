@@ -21,6 +21,8 @@ export interface SpoolOptions {
   log: Logger;
   pollMs?: number;
   onItem?: (id: string) => void;
+  /** Spec 00, M6: `[capture.sources.<agent>] enabled = false` drops that agent's replies. */
+  accept?: (agent: string) => boolean;
 }
 
 const ULID_FILE = /^[0-9A-HJKMNP-TV-Z]{26}\.json$/;
@@ -103,6 +105,10 @@ export class Spool {
         return false;
       }
       this.quarantine(name, path, mapped.reason);
+      return false;
+    }
+    if (this.o.accept && !this.o.accept(mapped.item.agent)) {
+      this.drop(name, path, `capture disabled for ${mapped.item.agent}`);
       return false;
     }
     // Persistence: failures here are the filesystem's, so the envelope stays for the next drain.
