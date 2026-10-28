@@ -36,3 +36,13 @@ The ElevenLabs key comes from `ELEVENLABS_API_KEY` or the Keychain item `vodca` 
 - Plain dashes, no em dashes.
 - Commit messages: short imperative subject, no trailers.
 - `VODCA_HOME=<dir>` points every path (config, socket, spool, inbox, cache, logs) at one directory. Tests rely on it.
+
+## Releasing
+
+```sh
+packaging/set-version.sh 0.2.0                  # CLI, packages and helper; a test checks they agree
+xcrun notarytool store-credentials vodca        # once: Apple ID, team ID, app-specific password
+packaging/release.sh                            # dist/release/VoDCA-<version>-<arch>.zip + SHA256SUMS
+```
+
+Each zip holds `VoDCA.app` with both executables in `Contents/MacOS`: `vodca-helper` (the app) and `vodca` (the CLI). Both are Developer ID signed with the hardened runtime; the CLI also carries the JIT entitlements its JavaScript engine needs (`packaging/cli.entitlements`). The app is notarized and stapled. `--no-notarize` makes a local trial build. `swift packaging/make-icon.swift` redraws the icon.

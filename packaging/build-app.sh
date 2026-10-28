@@ -16,26 +16,10 @@ bin=.build/release/vodca-helper
 version=$("$bin" version | awk '{print $2}')
 app="$root/dist/VoDCA.app"
 rm -rf "$app"
-mkdir -p "$app/Contents/MacOS"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+cp "$root/packaging/AppIcon.icns" "$app/Contents/Resources/AppIcon.icns"
 cp "$bin" "$app/Contents/MacOS/vodca-helper"
-cat > "$app/Contents/Info.plist" <<PLIST
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-  <key>CFBundleIdentifier</key><string>dev.vodca.helper</string>
-  <key>CFBundleName</key><string>VoDCA</string>
-  <key>CFBundleDisplayName</key><string>VoDCA</string>
-  <key>CFBundleExecutable</key><string>vodca-helper</string>
-  <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>$version</string>
-  <key>CFBundleVersion</key><string>$version</string>
-  <key>LSMinimumSystemVersion</key><string>14.0</string>
-  <key>LSUIElement</key><true/>
-  <key>NSHighResolutionCapable</key><true/>
-</dict>
-</plist>
-PLIST
+sed "s/@VERSION@/$version/g" "$root/packaging/Info.plist.in" > "$app/Contents/Info.plist"
 codesign --force --sign "$identity" --options runtime --timestamp=none "$app"
 codesign --verify --strict "$app"
 codesign -dv "$app" 2>&1 | grep -E 'Identifier|TeamIdentifier' >&2
