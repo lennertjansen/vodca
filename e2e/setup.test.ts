@@ -1,62 +1,19 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import {
-  chmodSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { BIN } from "./harness.ts";
+import { sandbox as base } from "./sandbox.ts";
+
+/** The original tests supply the key from the shell and expect setup to store it. */
+const sandbox = () => {
+  const s = base();
+  const run = (args: string[]) =>
+    s.run(args, { env: { ELEVENLABS_API_KEY: "test-key-0123456789abcdef" } });
+  return { ...s, run };
+};
 
 // `vodca setup` and `vodca uninstall` in a temp HOME. launchctl is a stub first on PATH, so no real
 // launch agent is ever touched; the key comes from the environment, so the Keychain is not either.
-
-function sandbox() {
-  const home = mkdtempSync(join(tmpdir(), "vodca-setup-"));
-  const stubs = join(home, "stubs");
-  mkdirSync(stubs);
-  const log = join(home, "launchctl.log");
-  const loaded = join(home, "loaded");
-  mkdirSync(loaded);
-  // print succeeds only for labels bootstrapped and not booted out since.
-  writeFileSync(
-    join(stubs, "launchctl"),
-    `#!/bin/sh
-echo "$*" >> "${log}"
-label=$(basename "$(echo "$@" | awk '{print $NF}')" .plist)
-case "$1" in
-  print) [ -e "${loaded}/$label" ] && exit 0 || exit 1 ;;
-  bootstrap) touch "${loaded}/$label" ;;
-  bootout) rm -f "${loaded}/$label" ;;
-esac
-exit 0
-`,
-  );
-  chmodSync(join(stubs, "launchctl"), 0o755);
-  const helper = join(home, "VoDCA.app", "Contents", "MacOS", "vodca-helper");
-  mkdirSync(join(home, "VoDCA.app", "Contents", "MacOS"), { recursive: true });
-  writeFileSync(helper, "#!/bin/sh\nexit 0\n");
-  chmodSync(helper, 0o755);
-  const env = {
-    ...process.env,
-    HOME: home,
-    VODCA_HOME: join(home, "vodca"),
-    PATH: `${stubs}:/usr/bin:/bin`,
-    ELEVENLABS_API_KEY: "test-key-0123456789abcdef",
-    // Never touch the real login Keychain: a temp HOME does not isolate it.
-    VODCA_KEYCHAIN: "off",
-  };
-  const run = (args: string[], input = "") => {
-    const r = spawnSync(BIN, args, { env, input, encoding: "utf8", timeout: 60_000 });
-    return { code: r.status ?? -1, out: r.stdout, err: r.stderr };
-  };
-  return { home, log, helper, run };
-}
 
 test("setup installs daemon, app and hooks for the agents found; uninstall puts everything back", () => {
   const s = sandbox();
@@ -68,7 +25,7 @@ test("setup installs daemon, app and hooks for the agents found; uninstall puts 
 
   const r = s.run(["setup", "--yes", "--helper", s.helper]);
   // Doctor fails at the end (nothing really runs under the stub); every step before it must pass.
-  assert.match(r.out, /key\s+ElevenLabs key found/);
+  assert.match(r.out, /key\s+stored in the login Keychain/);
   assert.match(r.out, /daemon\s+installed dev\.vodca\.daemon/);
   assert.match(r.out, /app\s+installed dev\.vodca\.helper/);
   assert.match(r.out, /hooks\s+Codex hook installed/);

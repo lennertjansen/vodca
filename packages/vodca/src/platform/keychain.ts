@@ -11,13 +11,29 @@ export function keychainEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
   return env["VODCA_KEYCHAIN"] !== "off";
 }
 
+/**
+ * The `security` binary. `VODCA_SECURITY_BIN` points tests at a stub backed by a file, so key
+ * storage can be exercised end to end without the login Keychain (review 12).
+ */
+export function securityBin(env: NodeJS.ProcessEnv = process.env): string {
+  return env["VODCA_SECURITY_BIN"] || "/usr/bin/security";
+}
+
 /** Spec 01: env var wins, then the login keychain via /usr/bin/security. */
 export function elevenLabsKey(env: NodeJS.ProcessEnv = process.env): string | null {
   const fromEnv = env["ELEVENLABS_API_KEY"];
   if (fromEnv?.trim()) return fromEnv.trim();
+  return keychainKey(env);
+}
+
+/**
+ * The key in the Keychain only: what the launchd daemon, which never sees a shell's environment,
+ * will find (review 12).
+ */
+export function keychainKey(env: NodeJS.ProcessEnv = process.env): string | null {
   if (process.platform !== "darwin" || !keychainEnabled(env)) return null;
   const r = spawnSync(
-    "/usr/bin/security",
+    securityBin(env),
     ["find-generic-password", "-s", KEYCHAIN_SERVICE, "-a", KEYCHAIN_ACCOUNT, "-w"],
     {
       encoding: "utf8",
@@ -42,7 +58,7 @@ export function storeElevenLabsKey(
   if (!keychainEnabled())
     return { ok: false, message: "Keychain access is off (VODCA_KEYCHAIN=off)" };
   if (!/^[A-Za-z0-9_-]+$/.test(key)) return { ok: false, message: "unexpected characters in key" };
-  const r = run("/usr/bin/security", ["-i"], {
+  const r = run(securityBin(), ["-i"], {
     input: `add-generic-password -U -s ${KEYCHAIN_SERVICE} -a ${KEYCHAIN_ACCOUNT} -l "VoDCA ElevenLabs key" -w ${key}\n`,
     encoding: "utf8",
     timeout: 10_000,
@@ -55,7 +71,7 @@ export function storeElevenLabsKey(
 export function deleteElevenLabsKey(run: Run = spawnSync): { ok: boolean } {
   if (!keychainEnabled()) return { ok: false };
   const r = run(
-    "/usr/bin/security",
+    securityBin(),
     ["delete-generic-password", "-s", KEYCHAIN_SERVICE, "-a", KEYCHAIN_ACCOUNT],
     {
       encoding: "utf8",
