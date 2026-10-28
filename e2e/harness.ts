@@ -36,7 +36,14 @@ export async function startDaemon(
   if (!existsSync(bin)) throw new Error(`binary missing: ${bin}, run pnpm build:bin`);
   const home = mkdtempSync(join(tmpdir(), "vodca-e2e-"));
   if (configToml) writeFileSync(join(home, "config.toml"), configToml);
-  const env = { ...process.env, VODCA_HOME: home, VODCA_LOG: "debug", ...extraEnv };
+  // VODCA_KEYCHAIN=off: no test reads or writes the real login Keychain.
+  const env = {
+    ...process.env,
+    VODCA_HOME: home,
+    VODCA_LOG: "debug",
+    VODCA_KEYCHAIN: "off",
+    ...extraEnv,
+  };
   let log = "";
   const daemon = spawn(bin, ["daemon", "run"], { env, stdio: ["ignore", "pipe", "pipe"] });
   daemon.stderr?.on("data", (c: Buffer) => {

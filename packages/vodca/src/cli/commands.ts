@@ -13,6 +13,7 @@ import {
   helperCommand,
   hooksCommand,
 } from "./manage.ts";
+import { setup, uninstallAll } from "./setup.ts";
 
 const readStdin = () =>
   process.stdin.isTTY ? Promise.resolve("") : readAll(process.stdin, 1024 * 1024);
@@ -33,6 +34,8 @@ const USAGE = `usage:
   vodca helper install [--bin path]|uninstall|start|stop|status
   vodca hooks install|uninstall|status <agent>   claude-code, codex, cursor, opencode
   vodca hooks status            every agent
+  vodca setup [--yes] [--key-stdin] [--helper path]   key, daemon, app, agent hooks, Accessibility
+  vodca uninstall [--purge]     remove hooks and launch agents; --purge also data and key
   vodca doctor
   vodca version`;
 
@@ -70,6 +73,22 @@ export async function main(argv: string[]): Promise<number> {
       if (code === 2) err(USAGE);
       return code;
     }
+    case "setup": {
+      const helperIdx = rest.indexOf("--helper");
+      return setup(
+        paths,
+        {
+          yes: rest.includes("--yes"),
+          keyFromStdin: rest.includes("--key-stdin"),
+          ...(helperIdx >= 0 && rest[helperIdx + 1]
+            ? { helper: rest[helperIdx + 1] as string }
+            : {}),
+        },
+        { out, err },
+      );
+    }
+    case "uninstall":
+      return uninstallAll(paths, { purge: rest.includes("--purge") }, { out, err });
     case "doctor": {
       let reachable = false;
       let sinkConnected = false;

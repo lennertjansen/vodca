@@ -101,14 +101,25 @@ function sleepMs(ms: number): void {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
 
+/**
+ * Unloads and removes an agent. Not loaded: just the plist goes. Loaded: bootout, then wait until
+ * the job is gone; if it is still there the plist stays and the result is a failure (review 12).
+ */
 export function uninstallAgent(label: string, home = homedir()): LaunchdResult {
   const path = plistPath(label, home);
-  const r = launchctl(["bootout", `${domain()}/${label}`]);
+  if (isLoaded(label)) {
+    const r = launchctl(["bootout", `${domain()}/${label}`]);
+    waitUnloaded(label);
+    if (isLoaded(label))
+      return {
+        ok: false,
+        message: `could not stop ${label}: ${r.out || `launchctl exit ${r.status}`}`,
+      };
+    if (existsSync(path)) unlinkSync(path);
+    return { ok: true, message: `removed ${label}` };
+  }
   if (existsSync(path)) unlinkSync(path);
-  return {
-    ok: true,
-    message: r.status === 0 ? `removed ${label}` : `removed ${label} (was not loaded)`,
-  };
+  return { ok: true, message: `removed ${label} (was not loaded)` };
 }
 
 export function isLoaded(label: string): boolean {

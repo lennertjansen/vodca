@@ -84,12 +84,20 @@ final class Review11Tests: XCTestCase {
         panel.dismiss()
         RunLoop.main.run(until: Date().addingTimeInterval(0.03))
         panel.present()
-        RunLoop.main.run(until: Date().addingTimeInterval(0.4))
-        XCTAssertTrue(panel.isVisible)
+        // Animations finish when they finish; slow CI runners take longer than a fixed sleep.
+        settle(within: 3) { panel.alphaValue > 0.99 }
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        XCTAssertTrue(panel.isVisible, "the older fade did not hide it")
         XCTAssertEqual(panel.alphaValue, 1, accuracy: 0.01)
         panel.dismiss()
-        RunLoop.main.run(until: Date().addingTimeInterval(0.4))
+        settle(within: 3) { !panel.isVisible }
         XCTAssertFalse(panel.isVisible)
+    }
+
+    /// Spins the main run loop until `done` or the deadline.
+    private func settle(within seconds: TimeInterval, _ done: () -> Bool) {
+        let deadline = Date().addingTimeInterval(seconds)
+        while !done(), Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
     }
 
     /// 5: every skip interval gets an icon that exists, and help shows the real value.
