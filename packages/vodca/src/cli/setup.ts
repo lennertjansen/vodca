@@ -1,11 +1,17 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, rmSync } from "node:fs";
+import { accessSync, constants, existsSync, rmSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { connect } from "vodca-client";
-import { deleteElevenLabsKey, elevenLabsKey, storeElevenLabsKey } from "../platform/keychain.ts";
-import { agentStatus, installAgent, uninstallAgent } from "../platform/launchd.ts";
+import { deleteElevenLabsKey, keychainKey, storeElevenLabsKey } from "../platform/keychain.ts";
+import {
+  agentStatus,
+  installAgent,
+  isLoaded,
+  readPlistRoot,
+  uninstallAgent,
+} from "../platform/launchd.ts";
 import type { Paths } from "../platform/paths.ts";
 import { VERSION } from "../version.ts";
 import { AGENTS, type AgentId, INTEGRATIONS, install, status, uninstall } from "./integrations.ts";
@@ -65,14 +71,25 @@ export async function setup(paths: Paths, o: SetupOptions, io: Out): Promise<num
     return a === "" || a === "y" || a === "yes";
   };
 
-  // 1. ElevenLabs key.
-  if (elevenLabsKey()) io.out("key       ElevenLabs key found");
+  // Attempted steps that failed; any one fails setup, whatever doctor says (review 12, R1).
+  const failed: string[] = [];
+  const fail = (what: string, why: string) => {
+    failed.push(what);
+    io.err(`vodca setup: ${what}: ${why}`);
+  };
+
+  // 1. ElevenLabs key. Only the Keychain counts: the launchd daemon never sees this shell's
+  // environment, so a key from ELEVENLABS_API_KEY is stored too (review 12).
+  if (keychainKey()) io.out("key       ElevenLabs key found in the Keychain");
   else {
+    const shellKey = process.env["ELEVENLABS_API_KEY"]?.trim() ?? "";
     const key = o.keyFromStdin
       ? (await readStdin()).trim()
-      : interactive
-        ? await promptHidden("ElevenLabs API key (input hidden): ")
-        : "";
+      : shellKey
+        ? shellKey
+        : interactive
+          ? await promptHidden("ElevenLabs API key (input hidden): ")
+          : "";
     if (!KEY_SHAPE.test(key)) {
       io.err("vodca setup: no valid ElevenLabs key (prompt, --key-stdin, or ELEVENLABS_API_KEY)");
       return 1;
@@ -96,9 +113,9 @@ export async function setup(paths: Paths, o: SetupOptions, io: Out): Promise<num
   io.out(`daemon    ${d.message}`);
   if (!d.ok) return 1;
 
-  // 3. VoDCA.app.
-  const helper = o.helper ?? defaultHelperPath();
-  if (!existsSync(helper)) {
+  // 3. VoDCA.app. launchd has no working directory to resolve a relative path against (review 12).
+  const helper = resolve(o.helper ?? defaultHelperPath());
+  if (!isExecutableFile(helper)) {
     io.err(`vodca setup: VoDCA.app not found at ${helper} (pass --helper <path>)`);
     return 1;
   }
@@ -134,7 +151,7 @@ export async function setup(paths: Paths, o: SetupOptions, io: Out): Promise<num
       io.out(`hooks     ${r.message}`);
       if (r.changed && it.next) io.out(`          ${it.next}`);
     } catch (e) {
-      io.out(`hooks     ${it.name}: ${e instanceof Error ? e.message : String(e)}`);
+      fail(`${it.name} hook`, e instanceof Error ? e.message : String(e));
     }
   }
 
@@ -172,7 +189,18 @@ export async function setup(paths: Paths, o: SetupOptions, io: Out): Promise<num
   } catch {}
   const checks = doctorChecks(paths, reachable, sink, report);
   for (const c of checks) io.out(`${c.ok ? "ok  " : "FAIL"}  ${c.name.padEnd(24)} ${c.detail}`);
-  return checks.every((c) => c.ok) ? 0 : 1;
+  if (failed.length) io.err(`vodca setup: failed: ${failed.join(", ")}`);
+  return failed.length === 0 && checks.every((c) => c.ok) ? 0 : 1;
+}
+
+function isExecutableFile(path: string): boolean {
+  try {
+    if (!statSync(path).isFile()) return false;
+    accessSync(path, constants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -212,35 +240,61 @@ export interface UninstallOptions {
   purge: boolean;
 }
 
-/** Undo setup: hooks out (configs restored), launch agents removed; with --purge, data and key too. */
+/**
+ * Undo setup: hooks out (configs restored), launch agents of this data root removed; with --purge,
+ * data and key too, but only once both services are confirmed stopped and every hook is out
+ * (review 12).
+ */
 export function uninstallAll(paths: Paths, o: UninstallOptions, io: Out): number {
-  let failed = false;
+  let hooksFailed = false;
   for (const a of AGENTS) {
     const it = INTEGRATIONS[a];
     try {
       const r = uninstall(it, paths.installs);
       if (r.changed) io.out(`hooks     ${r.message}`);
     } catch (e) {
-      failed = true;
+      hooksFailed = true;
       io.err(`hooks     ${it.name}: ${e instanceof Error ? e.message : String(e)}`);
     }
   }
+  let servicesFailed = false;
+  const root = process.env["VODCA_HOME"] ?? "";
   for (const [label, name] of [
     [HELPER_LABEL, "app"],
     [DAEMON_LABEL, "daemon"],
   ] as const) {
-    if (!agentStatus(label).installed) continue;
-    io.out(`${name.padEnd(9)} ${uninstallAgent(label).message}`);
+    if (!agentStatus(label).installed && !isLoaded(label)) continue;
+    // A launch agent installed for another VODCA_HOME is not this uninstall's to remove.
+    const theirs = readPlistRoot(label);
+    if (theirs !== null && theirs !== root) {
+      io.out(
+        `${name.padEnd(9)} skipped ${label}: it belongs to ${theirs || "the default data root"}`,
+      );
+      continue;
+    }
+    const r = uninstallAgent(label);
+    if (r.ok) io.out(`${name.padEnd(9)} ${r.message}`);
+    else {
+      servicesFailed = true;
+      io.err(`${name.padEnd(9)} ${r.message}`);
+    }
+  }
+  if (o.purge && servicesFailed) {
+    io.err("data      kept: a service could not be stopped and might still write to it");
+    return 1;
   }
   if (o.purge) {
-    for (const dir of [paths.inbox, paths.spool, paths.cache, paths.logs, paths.installs])
+    for (const dir of [paths.inbox, paths.spool, paths.cache, paths.logs])
       rmSync(dir, { recursive: true, force: true });
+    // Records of hooks that could not be removed stay, so a later uninstall can still restore.
+    if (hooksFailed) io.out("data      install records kept for the hooks still in place");
+    else rmSync(paths.installs, { recursive: true, force: true });
     rmSync(paths.usage, { force: true });
     rmSync(paths.config, { force: true });
     const k = deleteElevenLabsKey();
     io.out(`data      removed${k.ok ? ", Keychain key deleted" : ""}`);
   }
-  return failed ? 1 : 0;
+  return hooksFailed || servicesFailed ? 1 : 0;
 }
 
 async function readStdin(): Promise<string> {

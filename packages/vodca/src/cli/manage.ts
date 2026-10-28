@@ -3,7 +3,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import type { HelperReport } from "vodca-client";
-import { elevenLabsKey } from "../platform/keychain.ts";
+import { elevenLabsKey, keychainKey } from "../platform/keychain.ts";
 import {
   agentStatus,
   installAgent,
@@ -262,13 +262,17 @@ export function doctorChecks(
       });
     }
   }
-  const key = elevenLabsKey();
+  // The daemon runs from launchd and only finds a key in the Keychain (review 12).
+  const stored = keychainKey() !== null;
+  const shell = !stored && elevenLabsKey() !== null;
   checks.push({
     name: "elevenlabs key",
-    ok: key !== null,
-    detail: key
-      ? `present (${key.slice(0, 6)}...)`
-      : "missing: ELEVENLABS_API_KEY or Keychain item vodca/elevenlabs",
+    ok: stored,
+    detail: stored
+      ? "in the Keychain (vodca / elevenlabs)"
+      : shell
+        ? "only in this shell (ELEVENLABS_API_KEY); the daemon cannot see it, run vodca setup to store it"
+        : "missing: run vodca setup",
   });
   // Spec 08: one row per installed agent hook, pointing at this binary, with its last capture.
   const captures = lastCaptures(paths.inbox);
