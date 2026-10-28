@@ -59,7 +59,5 @@ for arch in $archs; do
     ditto -c -k --keepParent "$app" "$zip"
     spctl --assess --type execute "$app" >&2
   fi
-  (cd "$out" && shasum -a 256 "$(basename "$zip")") >> "$out/SHA256SUMS.tmp"
 done
-sort -u "$out/SHA256SUMS.tmp" > "$out/SHA256SUMS" && rm -f "$out/SHA256SUMS.tmp"
-cat "$out/SHA256SUMS"
+"$root/packaging/sums.sh"
