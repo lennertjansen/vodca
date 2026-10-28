@@ -10,6 +10,7 @@ import {
   installAgent,
   isLoaded,
   readPlistRoot,
+  startAgent,
   uninstallAgent,
 } from "../platform/launchd.ts";
 import type { Paths } from "../platform/paths.ts";
@@ -233,6 +234,28 @@ async function waitForAccessibility(
     await new Promise((r) => setTimeout(r, 1000));
   }
   return seen;
+}
+
+/**
+ * Restarts the daemon and the app when they are installed for this data root, so a new build takes
+ * over after an upgrade (review 13). Nothing installed: says so. Always exits 0: Homebrew runs it
+ * after every install and upgrade, and a restart that cannot happen must not fail those.
+ */
+export function restartAll(io: Out): number {
+  const root = process.env["VODCA_HOME"] ?? "";
+  let any = false;
+  for (const [label, name] of [
+    [DAEMON_LABEL, "daemon"],
+    [HELPER_LABEL, "app"],
+  ] as const) {
+    if (!agentStatus(label).installed || readPlistRoot(label) !== root) continue;
+    any = true;
+    const r = startAgent(label);
+    if (r.ok) io.out(`${name.padEnd(9)} ${r.message}`);
+    else io.err(`${name.padEnd(9)} ${r.message}`);
+  }
+  if (!any) io.out("nothing to restart: run vodca setup");
+  return 0;
 }
 
 export interface UninstallOptions {
