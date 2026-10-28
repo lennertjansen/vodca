@@ -11,7 +11,7 @@ Sometimes I want to listen to a reply before I read it, to get the big picture f
 - **Speaks the selection** in any app, including part of an agent reply in Zed's panel, a terminal, or a browser.
 - **Real transport**: pause, back, forward, speed 1x to 2x with natural pitch, click a paragraph to play from there.
 - **Floating player** with the spoken sentence and word highlighted, a menu bar item, Now Playing and media keys.
-- **Speech, not markdown read aloud**: code blocks skipped, tables summarised, links and paths shortened, identifiers split into words, key chords spoken as keys, and API keys never leave the machine.
+- **Speech, not markdown read aloud**: code blocks skipped, tables summarised, links and paths shortened, identifiers split into words, key chords spoken as keys, and API keys in recognized formats replaced before anything is sent.
 - **Optional auto-play** per agent, queued behind whatever is playing, never interrupting it.
 
 ## Install
@@ -49,6 +49,7 @@ vodca inbox                # newest replies
 vodca status
 vodca hooks status         # which agents are hooked up
 vodca doctor
+vodca restart              # daemon and app on the installed build
 ```
 
 ## Configure
@@ -102,7 +103,7 @@ Hooks never block or slow an agent: they write the reply to a spool file and exi
 - `vodca` is a TypeScript daemon and CLI, compiled to a single binary with Bun. The daemon owns the inbox, renders replies into speech, streams audio from ElevenLabs, and keeps playback state.
 - `VoDCA.app` is a small signed Swift app: global hotkeys, selection capture, the menu bar item and player, and audio output with pitch-preserving time stretching (Signalsmith Stretch). It holds the Accessibility grant, so the daemon never needs a permission.
 - They talk JSON-RPC over a Unix socket in your home directory. Nothing listens on the network.
-- A reply is split into sentence-aligned segments and synthesized lazily: stopping early never pays for what you did not hear, and replaying is served from a local cache.
+- A reply is split into sentence-aligned segments of a few hundred characters and synthesized as it plays, one segment ahead. Stopping early pays for at most the segment playing and the one after it. Audio is cached, so playing the same text again with the same voice and model costs nothing while it is still in the cache.
 
 ## Numbers
 
@@ -110,13 +111,15 @@ Measured on my M4 Pro MacBook with `eleven_v4_turbo`, 16 real requests so far:
 
 - Time from request to first audio byte: median 371 ms, p90 1.1 s. Playback starts after 80 ms of buffered audio.
 - Hook overhead in the agent: about 10 ms per reply.
-- Cost: ElevenLabs bills per character. At the `eleven_v4_turbo` list price of $40 per million characters, a 1,000-character reply costs about 4 cents. Code blocks are skipped by default, and replays cost nothing.
+- Cost: ElevenLabs bills per character sent. At the `eleven_v4_turbo` list price of $40 per million characters, a 1,000-character reply costs about 4 cents. Code blocks are skipped by default. The one-segment lookahead is billed even if you stop before it plays; replays from the cache are free.
 
 ## Privacy
 
-Reply text stays on your machine until you play it. When you do, the text of that reply goes to ElevenLabs, with API keys and tokens redacted. Details in [PRIVACY.md](PRIVACY.md).
+Reply text stays on your machine until it is played: by you, or by auto-play if you turned it on. Then the text being spoken, the next segment and a little context go to ElevenLabs. Credentials in recognized formats are redacted first; detection is pattern based, so it cannot catch every secret. Details in [PRIVACY.md](PRIVACY.md).
 
 ## Uninstall
+
+Take the hooks out of your agents before removing the app; `brew upgrade` keeps everything in place.
 
 ```sh
 vodca uninstall            # hooks out, configs restored, launch agents removed
