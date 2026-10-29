@@ -1,6 +1,6 @@
-# VoDCA
+# 🍸 VoDCA
 
-Voice Daemon for Coding Agents. It reads coding agent replies aloud with ElevenLabs, and speaks any text you select.
+Voice Daemon for Coding Agents. It reads coding agent replies aloud and speaks any text you select.
 
 Sometimes I want to listen to a reply before I read it, to get the big picture first, like I can in Claude Desktop. VoDCA gives me that for Claude Code, Codex, Cursor and OpenCode, whether they run in Ghostty, Zed or Cursor.
 
