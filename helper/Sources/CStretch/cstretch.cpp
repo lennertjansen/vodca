@@ -1,5 +1,10 @@
 #include "cstretch.h"
+// The vendored Signalsmith header narrows a size_t to int in flush(); harmless for our block sizes.
+// Silence that one warning for the vendored code only, so our own C++ keeps it.
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wshorten-64-to-32"
 #include "vendor/signalsmith-stretch.h"
+#pragma clang diagnostic pop
 #include <vector>
 
 struct cstretch {
