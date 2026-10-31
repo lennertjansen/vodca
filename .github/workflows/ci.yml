@@ -32,3 +32,53 @@ jobs:
         working-directory: helper
       - run: .build/debug/vodca-helper version
         working-directory: helper
+
+  # The Intel release build is cross-compiled on Apple Silicon (Bun and Swift), exactly as
+  # packaging/release.sh does for a release, then run on an Intel Mac: smoke test and the full E2E
+  # suite against that CLI. Ad-hoc signed with the same hardened runtime and JIT entitlement.
+  intel-build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 26
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: packaging/release.sh --unsigned --arch x86_64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vodca-x86_64
+          path: dist/release-unsigned/*-x86_64.zip
+
+  intel:
+    needs: intel-build
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 26
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with:
+          name: vodca-x86_64
+          path: intel
+      - name: Unzip, keeping permissions and signatures
+        run: ditto -x -k intel/*.zip intel
+      - name: Smoke test
+        run: |
+          app=intel/VoDCA.app/Contents/MacOS
+          test "$(uname -m)" = x86_64
+          lipo -archs $app/vodca | grep -qx x86_64
+          $app/vodca version
+          $app/vodca-helper version
+          home=$(mktemp -d)
+          echo '{"hook_event_name":"Stop","session_id":"s","last_assistant_message":"hi"}' |
+            VODCA_HOME=$home VODCA_KEYCHAIN=off $app/vodca hook claude-code
+          ls $home/spool/*.json
+      - name: E2E against the Intel release CLI
+        run: VODCA_BIN=$PWD/intel/VoDCA.app/Contents/MacOS/vodca pnpm --filter vodca-e2e test

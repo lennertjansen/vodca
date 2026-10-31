@@ -1,16 +1,21 @@
 #!/bin/sh
 # Release build: VoDCA.app per architecture with the CLI inside, Developer ID signed with the
 # hardened runtime, notarized and stapled, zipped with checksums into dist/release/.
-# usage: packaging/release.sh [--no-notarize] [--arch arm64|x86_64]
+# usage: packaging/release.sh [--no-notarize] [--unsigned] [--arch arm64|x86_64]
+#   --unsigned            ad-hoc signature, same hardened runtime and entitlements, no notarization,
+#                         into dist/release-unsigned/: for CI, which has no Developer ID (the Intel
+#                         job tests these builds)
 #   VODCA_SIGN_IDENTITY   signing identity (default: first Developer ID Application)
 #   VODCA_NOTARY_PROFILE  notarytool keychain profile (default: vodca)
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
 notarize=1
+unsigned=0
 archs="arm64 x86_64"
 while [ $# -gt 0 ]; do
   case "$1" in
     --no-notarize) notarize=0 ;;
+    --unsigned) unsigned=1; notarize=0 ;;
     --arch) archs="$2"; shift ;;
     *) echo "unknown option $1" >&2; exit 2 ;;
   esac
@@ -19,14 +24,20 @@ done
 version=$(node -p "require('$root/packages/vodca/package.json').version")
 grep -q "\"$version\"" "$root/packages/vodca/src/version.ts" || { echo "version.ts disagrees with $version, run packaging/set-version.sh" >&2; exit 1; }
 grep -q "\"$version\"" "$root/helper/Sources/VodcaHelper/main.swift" || { echo "helper version disagrees with $version" >&2; exit 1; }
-identity="${VODCA_SIGN_IDENTITY:-$(security find-identity -v -p codesigning | grep -o '"Developer ID Application: [^"]*"' | head -1 | tr -d '"')}"
-[ -n "$identity" ] || { echo "no Developer ID identity" >&2; exit 1; }
+if [ "$unsigned" = 1 ]; then
+  identity="-"
+else
+  identity="${VODCA_SIGN_IDENTITY:-$(security find-identity -v -p codesigning | grep -o '"Developer ID Application: [^"]*"' | head -1 | tr -d '"')}"
+  [ -n "$identity" ] || { echo "no Developer ID identity" >&2; exit 1; }
+fi
 profile="${VODCA_NOTARY_PROFILE:-vodca}"
 # Notarization needs secure timestamps; a local trial build does without.
 ts="--timestamp"
 [ "$notarize" = 1 ] || ts="--timestamp=none"
 
+# Unsigned builds never land where release artifacts live.
 out="$root/dist/release"
+[ "$unsigned" = 1 ] && out="$root/dist/release-unsigned"
 mkdir -p "$out"
 for arch in $archs; do
   case "$arch" in
@@ -60,4 +71,4 @@ for arch in $archs; do
     spctl --assess --type execute "$app" >&2
   fi
 done
-"$root/packaging/sums.sh"
+VODCA_RELEASE_DIR="$out" "$root/packaging/sums.sh"
