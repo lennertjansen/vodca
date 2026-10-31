@@ -4,6 +4,8 @@ import {
   readdirSync,
   readFileSync,
   renameSync,
+  rmSync,
+  statSync,
   unlinkSync,
   watch,
 } from "node:fs";
@@ -52,6 +54,38 @@ export class Spool {
   stop(): void {
     this.watcher?.close();
     if (this.timer) clearInterval(this.timer);
+  }
+
+  /**
+   * Quarantined payloads hold reply text too, so they get the inbox's limits: at most `maxAgeDays`
+   * old and the newest `maxFiles`, each removed with its reason sidecar. Run with the hourly cleanup.
+   */
+  pruneQuarantine(now = Date.now(), opts: { maxAgeDays?: number; maxFiles?: number } = {}): number {
+    const maxAge = (opts.maxAgeDays ?? 14) * 86_400_000;
+    const maxFiles = opts.maxFiles ?? 500;
+    let names: string[];
+    try {
+      names = readdirSync(this.o.quarantineDir).filter((n) => n.endsWith(".json"));
+    } catch {
+      return 0;
+    }
+    const byAge = names
+      .map((n) => {
+        try {
+          return { n, t: statSync(join(this.o.quarantineDir, n)).mtimeMs };
+        } catch {
+          return { n, t: 0 };
+        }
+      })
+      .sort((a, b) => b.t - a.t);
+    let removed = 0;
+    byAge.forEach(({ n, t }, i) => {
+      if (i < maxFiles && now - t <= maxAge) return;
+      for (const f of [n, `${n}.reason`]) rmSync(join(this.o.quarantineDir, f), { force: true });
+      removed++;
+    });
+    if (removed) this.o.log.info("spool: quarantine pruned", { removed });
+    return removed;
   }
 
   /** Synchronous, so it cannot re-enter. Returns the number of items ingested. */

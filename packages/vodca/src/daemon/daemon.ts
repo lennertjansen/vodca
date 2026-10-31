@@ -453,6 +453,7 @@ export class Daemon {
   /** Retention on an idle daemon, and keep latest_item_id pointing at something that exists. */
   maintain(): void {
     this.inbox.prune();
+    this.spool.pruneQuarantine();
     const latest = this.inbox.latest()?.id ?? null;
     if (this.state.get().latest_item_id !== latest)
       this.state.update((s) => ({ ...s, latest_item_id: latest }));
@@ -466,6 +467,7 @@ export class Daemon {
       throw e;
     }
     this.spool.start();
+    this.spool.pruneQuarantine();
     this.maintenance = setInterval(() => this.maintain(), this.maintenanceIntervalMs);
     this.log.info("daemon started", {
       version: VERSION,
