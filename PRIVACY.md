@@ -20,7 +20,7 @@ Capturing a reply never touches the network. ElevenLabs' own terms apply to what
 | What | Where | Kept |
 |---|---|---|
 | Captured replies (inbox) | `~/Library/Application Support/vodca/inbox/` | newest 500, at most 14 days |
-| Hook payloads that could not be read | `~/Library/Application Support/vodca/spool/quarantine/` | until you delete them |
+| Hook payloads that could not be read | `~/Library/Application Support/vodca/spool/quarantine/` | newest 500, at most 14 days |
 | Synthesized audio, plus the spoken text in alignment files next to it (replies, selections and `say` alike) | `~/Library/Caches/vodca/segments/` | up to 500 MB, least recently used first out; no age limit, so it can outlive the inbox |
 | Usage ledger (characters, request ids, timings, no text) | `~/Library/Application Support/vodca/usage.jsonl` | until you delete it |
 | Logs (no reply or selection text at the default level; `VODCA_LOG=debug` is for troubleshooting) | `~/Library/Logs/vodca/` | until you delete them |

@@ -1,5 +1,13 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -30,6 +38,34 @@ test("idle daemon prunes expired items on its maintenance tick and clears latest
     assert.equal(d.inbox.size(), 0);
     assert.equal(d.state.get().latest_item_id, null);
   } finally {
+    await d.stop();
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("review 14: an undeletable quarantine file neither stops the daemon starting nor crashes its cleanup", async () => {
+  const home = mkdtempSync(join(tmpdir(), "vodca-qperm-"));
+  const paths = resolvePaths({ VODCA_HOME: home });
+  mkdirSync(paths.quarantine, { recursive: true });
+  const old = (Date.now() - 20 * 86_400_000) / 1000;
+  for (const f of ["old.json", "old.json.reason"]) {
+    writeFileSync(join(paths.quarantine, f), "x");
+    utimesSync(join(paths.quarantine, f), old, old);
+  }
+  chmodSync(paths.quarantine, 0o500); // files inside cannot be deleted
+  const d = new Daemon({ paths, log: silentLogger, maintenanceIntervalMs: 50 });
+  try {
+    await d.start(); // startup cleanup hits the undeletable file and carries on
+    await new Promise((r) => setTimeout(r, 300)); // several hourly-style runs
+    assert.ok(
+      existsSync(join(paths.quarantine, "old.json")),
+      "still there, and the daemon still runs",
+    );
+    chmodSync(paths.quarantine, 0o700);
+    await new Promise((r) => setTimeout(r, 300));
+    assert.equal(existsSync(join(paths.quarantine, "old.json")), false, "removed once it can be");
+  } finally {
+    chmodSync(paths.quarantine, 0o700);
     await d.stop();
     rmSync(home, { recursive: true, force: true });
   }
