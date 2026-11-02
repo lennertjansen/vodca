@@ -81,9 +81,36 @@ export class Spool {
     let removed = 0;
     byAge.forEach(({ n, t }, i) => {
       if (i < maxFiles && now - t <= maxAge) return;
-      for (const f of [n, `${n}.reason`]) rmSync(join(this.o.quarantineDir, f), { force: true });
-      removed++;
+      // One file that cannot go must not stop the daemon or the rest of the cleanup; the next run
+      // tries it again (review 14).
+      try {
+        rmSync(join(this.o.quarantineDir, n), { force: true });
+        removed++;
+      } catch (e) {
+        this.o.log.warn("spool: cannot remove quarantined file", { file: n, error: String(e) });
+        return;
+      }
+      try {
+        rmSync(join(this.o.quarantineDir, `${n}.reason`), { force: true });
+      } catch (e) {
+        this.o.log.warn("spool: cannot remove quarantine reason", {
+          file: `${n}.reason`,
+          error: String(e),
+        });
+      }
     });
+    // A reason whose payload is gone (an earlier run removed one but not the other) goes too.
+    try {
+      const all = new Set(readdirSync(this.o.quarantineDir));
+      for (const f of all) {
+        if (!f.endsWith(".json.reason") || all.has(f.slice(0, -".reason".length))) continue;
+        try {
+          rmSync(join(this.o.quarantineDir, f), { force: true });
+        } catch (e) {
+          this.o.log.warn("spool: cannot remove quarantine reason", { file: f, error: String(e) });
+        }
+      }
+    } catch {}
     if (removed) this.o.log.info("spool: quarantine pruned", { removed });
     return removed;
   }

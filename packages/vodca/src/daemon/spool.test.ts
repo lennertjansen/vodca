@@ -51,3 +51,14 @@ test("quarantine keeps what the inbox keeps: 14 days, newest 500, reason sidecar
     rmSync(s.dir, { recursive: true, force: true });
   }
 });
+
+test("a reason left behind by an earlier run is cleaned up", () => {
+  const s = setup();
+  try {
+    writeFileSync(join(s.q, "gone.json.reason"), "x");
+    s.spool.pruneQuarantine();
+    assert.equal(existsSync(join(s.q, "gone.json.reason")), false);
+  } finally {
+    rmSync(s.dir, { recursive: true, force: true });
+  }
+});
