@@ -508,7 +508,13 @@ export function uninstall(it: Integration, installsDir: string): Result {
       if (mine.before_b64 === null) {
         unlinkSync(path);
         removeEmpty(mine.created_dirs);
-      } else writeConfig(path, Buffer.from(mine.before_b64, "base64"), mine.before_mode ?? 0o644);
+        writeRecord(installsDir, it.agent, null);
+        return {
+          changed: true,
+          message: `${it.name} hook removed, deleted ${path}, vodca created it`,
+        };
+      }
+      writeConfig(path, Buffer.from(mine.before_b64, "base64"), mine.before_mode ?? 0o644);
       writeRecord(installsDir, it.agent, null);
       return { changed: true, message: `${it.name} hook removed, ${path} restored` };
     }
@@ -518,10 +524,15 @@ export function uninstall(it: Integration, installsDir: string): Result {
       writeRecord(installsDir, it.agent, null);
       return { changed: false, message: `no ${it.name} hook installed` };
     }
+    // The whole file was vodca's (the OpenCode plugin): it is deleted, nothing else is kept.
     if (without === "") {
       unlinkSync(path);
       if (mine) removeEmpty(mine.created_dirs);
-    } else writeConfig(path, without, mode ?? 0o644);
+      writeRecord(installsDir, it.agent, null);
+      return { changed: true, message: `${it.name} hook removed, deleted ${path}` };
+    }
+    // Record last: if the write fails, a later uninstall can still restore.
+    writeConfig(path, without, mode ?? 0o644);
     writeRecord(installsDir, it.agent, null);
     return {
       changed: true,

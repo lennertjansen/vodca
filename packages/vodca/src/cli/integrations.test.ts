@@ -129,3 +129,26 @@ test("the OpenCode plugin names the exact hook command and is found again", () =
   assert.equal(INTEGRATIONS.opencode.find(src), "'/a b/vodca' hook opencode");
   assert.equal(INTEGRATIONS.opencode.find("export const Other = 1;"), null);
 });
+
+test("uninstall says what it did: deleted a file vodca created, restored one it changed", () => {
+  const created = INTEGRATIONS.codex;
+  rmSync(created.path(), { force: true });
+  install(created, BIN, installs);
+  const r1 = uninstall(created, installs);
+  assert.match(r1.message, /deleted .*hooks\.json, vodca created it/);
+  assert.doesNotMatch(r1.message, /restored/);
+
+  const changed = INTEGRATIONS.cursor;
+  writeFileSync(changed.path(), '{"version":1,"hooks":{}}');
+  install(changed, BIN, installs);
+  const r2 = uninstall(changed, installs);
+  assert.match(r2.message, /restored/);
+  rmSync(changed.path());
+
+  // A plugin from before install records: removed without a record, still a deletion.
+  const plugin = INTEGRATIONS.opencode;
+  mkdirSync(join(plugin.path(), ".."), { recursive: true });
+  writeFileSync(plugin.path(), openCodePlugin(BIN));
+  const r3 = uninstall(plugin, installs);
+  assert.match(r3.message, /deleted/);
+});
