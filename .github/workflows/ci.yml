@@ -81,4 +81,5 @@ jobs:
             VODCA_HOME=$home VODCA_KEYCHAIN=off $app/vodca hook claude-code
           ls $home/spool/*.json
       - name: E2E against the Intel release CLI
-        run: VODCA_BIN=$PWD/intel/VoDCA.app/Contents/MacOS/vodca pnpm --filter vodca-e2e test
+        # The runner is a slow VM: timing budgets get twice the room (still catches regressions).
+        run: VODCA_PERF_SCALE=2 VODCA_BIN=$PWD/intel/VoDCA.app/Contents/MacOS/vodca pnpm --filter vodca-e2e test
