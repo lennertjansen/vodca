@@ -4,7 +4,7 @@
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
 version=$(node -p "require('$root/packages/vodca/package.json').version")
-out="$root/dist/release"
+out="${VODCA_RELEASE_DIR:-$root/dist/release}"
 cd "$out"
 set -- VoDCA-"$version"-*.zip
 [ -e "$1" ] || { echo "no zips for $version in $out" >&2; exit 1; }

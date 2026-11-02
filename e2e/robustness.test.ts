@@ -18,6 +18,12 @@ import { BIN, fixture, startDaemon, waitFor } from "./harness.ts";
 
 const hookEnv = (home: string) => ({ ...process.env, VODCA_HOME: home });
 
+/**
+ * Timing budgets are set on an Apple Silicon Mac. Slower machines (the Intel CI runner) scale them
+ * with VODCA_PERF_SCALE; a real regression is several times slower and still fails.
+ */
+const PERF = Number(process.env["VODCA_PERF_SCALE"] ?? 1) || 1;
+
 test("hook never waits on a stalled daemon", async () => {
   const h = await startDaemon();
   try {
@@ -35,7 +41,7 @@ test("hook never waits on a stalled daemon", async () => {
       const ms = performance.now() - t;
       assert.equal(r.status, 0);
       assert.equal(r.stdout, "");
-      assert.ok(ms < 150, `hook took ${ms.toFixed(0)} ms with a stalled daemon`);
+      assert.ok(ms < 150 * PERF, `hook took ${ms.toFixed(0)} ms with a stalled daemon`);
     } finally {
       process.kill(pid, "SIGCONT");
     }
@@ -57,7 +63,7 @@ test("hook median latency stays inside the 50 ms budget", () => {
     }
     times.sort((a, b) => a - b);
     const median = times[5] ?? Number.POSITIVE_INFINITY;
-    assert.ok(median < 50, `median ${median.toFixed(0)} ms`);
+    assert.ok(median < 50 * PERF, `median ${median.toFixed(0)} ms`);
   } finally {
     rmSync(home, { recursive: true, force: true });
   }
@@ -76,7 +82,7 @@ test("oversized stdin is capped without copying it repeatedly", () => {
       assert.equal(r.status, 0);
     }
     const best = Math.min(...times);
-    assert.ok(best < 250, `32 MiB took ${times.map((t) => t.toFixed(0)).join(", ")} ms`);
+    assert.ok(best < 250 * PERF, `32 MiB took ${times.map((t) => t.toFixed(0)).join(", ")} ms`);
     const files = readdirSync(join(home, "spool")).filter((n) => n.endsWith(".json"));
     assert.equal(files.length, 3);
     const env = JSON.parse(readFileSync(join(home, "spool", files[0] ?? ""), "utf8"));
