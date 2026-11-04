@@ -44,3 +44,23 @@ test("checksums are rebuilt from the zips on disk, one line per file, after a re
   assert.equal(lines.filter((l) => l.endsWith("arm64.zip")).length, 1);
   assert.ok(!r.sums().includes("0".repeat(64)), "stale entry gone");
 });
+
+test("a notarized release refuses uncommitted changes; a trial build does not", () => {
+  const t = mkdtempSync(join(tmpdir(), "vodca-dirty-"));
+  cpSync(join(root, "packaging"), join(t, "packaging"), { recursive: true });
+  mkdirSync(join(t, "packages", "vodca"), { recursive: true });
+  writeFileSync(join(t, "packages", "vodca", "package.json"), JSON.stringify({ version: "0.1.0" }));
+  const git = (...a: string[]) => spawnSync("git", ["-C", t, ...a], { encoding: "utf8" });
+  git("init", "-q");
+  git("-c", "user.email=t@t", "-c", "user.name=t", "add", ".");
+  git("-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "init");
+  writeFileSync(join(t, "packaging", "uncommitted.txt"), "x");
+  const r = spawnSync("/bin/sh", [join(t, "packaging", "release.sh")], { encoding: "utf8" });
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /uncommitted changes/);
+  // A trial build gets past the check (it stops later, at the version files this tree lacks).
+  const trial = spawnSync("/bin/sh", [join(t, "packaging", "release.sh"), "--no-notarize"], {
+    encoding: "utf8",
+  });
+  assert.doesNotMatch(trial.stderr, /uncommitted changes/);
+});
