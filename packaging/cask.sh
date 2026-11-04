@@ -33,11 +33,8 @@ cask "vodca" do
   binary "#{appdir}/VoDCA.app/Contents/MacOS/vodca"
 
   # Homebrew runs uninstall steps on upgrade too, so the cask removes nothing itself: hooks and
-  # launch agents point at the stable vodca path and survive an upgrade. After install or upgrade,
-  # the daemon and app (if set up) restart on the new build (review 13).
-  postflight do
-    system_command "#{appdir}/VoDCA.app/Contents/MacOS/vodca", args: ["restart"]
-  end
+  # launch agents point at the stable vodca path and survive an upgrade. It starts nothing either:
+  # the daemon and the app notice their executable was replaced and restart once idle.
 
   zap trash: [
     "~/.config/vodca",

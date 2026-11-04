@@ -49,7 +49,7 @@ vodca inbox                # newest replies
 vodca status
 vodca hooks status         # which agents are hooked up
 vodca doctor
-vodca restart              # daemon and app on the installed build
+vodca restart              # restart the daemon and app now (after an upgrade they do it themselves once idle)
 ```
 
 ## Configure
