@@ -21,6 +21,12 @@ while [ $# -gt 0 ]; do
   esac
   shift
 done
+# What gets notarized is what is committed: a real release never builds uncommitted changes.
+if [ "$notarize" = 1 ] && [ -n "$(git -C "$root" status --porcelain)" ]; then
+  echo "uncommitted changes, commit them or use --no-notarize for a trial build:" >&2
+  git -C "$root" status --short >&2
+  exit 1
+fi
 version=$(node -p "require('$root/packages/vodca/package.json').version")
 grep -q "\"$version\"" "$root/packages/vodca/src/version.ts" || { echo "version.ts disagrees with $version, run packaging/set-version.sh" >&2; exit 1; }
 grep -q "\"$version\"" "$root/helper/Sources/VodcaHelper/main.swift" || { echo "helper version disagrees with $version" >&2; exit 1; }
@@ -71,4 +77,5 @@ for arch in $archs; do
     spctl --assess --type execute "$app" >&2
   fi
 done
+git -C "$root" rev-parse HEAD > "$out/COMMIT"
 VODCA_RELEASE_DIR="$out" "$root/packaging/sums.sh"
