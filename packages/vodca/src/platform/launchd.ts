@@ -25,11 +25,11 @@ export function plistPath(label: string, home = homedir()): string {
 
 export function renderPlist(spec: AgentSpec): string {
   const args = spec.program.map((a) => `      <string>${escapeXml(a)}</string>`).join("\n");
-  const env = spec.env
-    ? `    <key>EnvironmentVariables</key>\n    <dict>\n${Object.entries(spec.env)
-        .map(([k, v]) => `      <key>${escapeXml(k)}</key>\n      <string>${escapeXml(v)}</string>`)
-        .join("\n")}\n    </dict>\n`
-    : "";
+  // VODCA_MANAGED: this process runs under launchd, so it may exit to restart on a new build.
+  const vars = { VODCA_MANAGED: "1", ...spec.env };
+  const env = `    <key>EnvironmentVariables</key>\n    <dict>\n${Object.entries(vars)
+    .map(([k, v]) => `      <key>${escapeXml(k)}</key>\n      <string>${escapeXml(v)}</string>`)
+    .join("\n")}\n    </dict>\n`;
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">

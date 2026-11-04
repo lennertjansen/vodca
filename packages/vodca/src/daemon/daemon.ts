@@ -27,6 +27,7 @@ import { type Connection, RpcFault, RpcServer } from "./server.ts";
 import { Spool } from "./spool.ts";
 import { StateStore } from "./state.ts";
 import { Synthesizer } from "./synthesizer.ts";
+import { UpgradeWatch } from "./upgrade.ts";
 import { usageTotals } from "./usage.ts";
 
 export interface DaemonOptions {
@@ -39,6 +40,11 @@ export interface DaemonOptions {
   /** Spec 01: hourly. Tests shorten it. */
   maintenanceIntervalMs?: number;
   inboxMaxAgeDays?: number;
+  /**
+   * The executable to watch for upgrades, when launchd runs this daemon. A daemon started by hand
+   * has none and never exits on its own.
+   */
+  upgrade?: { path: string; everyMs: number };
   /** Test seam: shorter backoff than spec 05's 0.5/1/2/4 s. */
   retryDelaysMs?: number[];
 }
@@ -66,6 +72,7 @@ export class Daemon {
   private readonly paths: Paths;
   private readonly env: NodeJS.ProcessEnv;
   private readonly injectedProvider: TtsProvider | undefined;
+  private readonly upgrade: { path: string; everyMs: number } | undefined;
   private provider: TtsProvider | null = null;
   private sink: RemoteSink | null = null;
   private sinkConn: Connection | null = null;
@@ -73,6 +80,7 @@ export class Daemon {
   private readonly releaseLock: () => void;
   private readonly maintenanceIntervalMs: number;
   private maintenance: NodeJS.Timeout | null = null;
+  private upgradeWatch: UpgradeWatch | null = null;
   private stopping: Promise<void> | null = null;
   private resolveStopped: (() => void) | null = null;
   readonly stopped: Promise<void>;
@@ -82,6 +90,7 @@ export class Daemon {
     this.paths = opts.paths;
     this.env = opts.env ?? process.env;
     this.injectedProvider = opts.provider;
+    this.upgrade = opts.upgrade;
     // Ownership first: nothing mutable is loaded unless this process is the only daemon for the root.
     const lock = acquireLock(opts.paths.lock);
     if (!lock.ok) throw new DaemonAlreadyRunning(lock.pid);
@@ -468,6 +477,22 @@ export class Daemon {
     }
     this.spool.start();
     this.spool.pruneQuarantine();
+    if (this.upgrade) {
+      this.upgradeWatch = new UpgradeWatch(
+        this.upgrade.path,
+        () => {
+          // Never preempts: playing, starting, paused, a failed item to resume, or replies queued.
+          const s = this.state.get();
+          const free = s.playback.status === "idle" || s.playback.status === "ended";
+          return !free || s.queue.length > 0;
+        },
+        () => {
+          this.log.info("binary replaced, restarting on the new build");
+          void this.stop();
+        },
+      );
+      this.upgradeWatch.start(this.upgrade.everyMs);
+    }
     this.maintenance = setInterval(() => this.maintain(), this.maintenanceIntervalMs);
     this.log.info("daemon started", {
       version: VERSION,
@@ -484,6 +509,7 @@ export class Daemon {
       await this.playback.stop().catch(() => {});
       await drained;
       this.spool.stop();
+      this.upgradeWatch?.stop();
       if (this.maintenance) clearInterval(this.maintenance);
       await this.server.close();
       this.releaseLock();

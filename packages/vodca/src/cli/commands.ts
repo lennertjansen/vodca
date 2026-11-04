@@ -12,6 +12,7 @@ import {
   doctorChecks,
   helperCommand,
   hooksCommand,
+  selfCommand,
 } from "./manage.ts";
 import { restartAll, setup, uninstallAll } from "./setup.ts";
 
@@ -39,6 +40,13 @@ const USAGE = `usage:
   vodca uninstall [--purge]     remove hooks and launch agents; --purge also data and key
   vodca doctor
   vodca version`;
+
+/** launchd-run daemons (VODCA_MANAGED in the plist) restart themselves after an upgrade. */
+function upgradeWatch(): { upgrade?: { path: string; everyMs: number } } {
+  const [path, script] = selfCommand();
+  if (process.env["VODCA_MANAGED"] !== "1" || !path || script) return {};
+  return { upgrade: { path, everyMs: Number(process.env["VODCA_UPGRADE_CHECK_MS"]) || 30_000 } };
+}
 
 const out = (s: string) => process.stdout.write(`${s}\n`);
 const err = (s: string) => process.stderr.write(`${s}\n`);
@@ -247,7 +255,7 @@ export async function main(argv: string[]): Promise<number> {
         const log = createLogger((l) => process.stderr.write(l), levelFromEnv());
         let d: Daemon;
         try {
-          d = new Daemon({ paths, log });
+          d = new Daemon({ paths, log, ...upgradeWatch() });
         } catch (e) {
           if (e instanceof DaemonAlreadyRunning) {
             err(e.message);

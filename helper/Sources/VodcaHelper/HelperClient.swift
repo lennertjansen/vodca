@@ -14,6 +14,7 @@ final class HelperClient {
     private var skipSeconds: Double = 10
     private var accessibility = false
     private var trustTimer: DispatchSourceTimer?
+    private var upgradeTimer: DispatchSourceTimer?
     /// M7: the app face. Main actor; reached through `onMain`.
     private let player: PlayerController?
 
@@ -82,6 +83,25 @@ final class HelperClient {
 
     func start() {
         queue.async { self.connect() }
+        startUpgradeWatch()
+    }
+
+    /// Under launchd (VODCA_MANAGED in the plist): once this executable has been replaced and no
+    /// audio stream is open, exit; KeepAlive starts the new build. Run by hand, never.
+    private func startUpgradeWatch() {
+        let env = ProcessInfo.processInfo.environment
+        guard env["VODCA_MANAGED"] == "1", let path = Bundle.main.executablePath else { return }
+        let watch = BinaryWatch(path: path)
+        let every = (Double(env["VODCA_UPGRADE_CHECK_MS"] ?? "") ?? 30_000) / 1000
+        let t = DispatchSource.makeTimerSource(queue: queue)
+        t.schedule(deadline: .now() + every, repeating: every)
+        t.setEventHandler { [weak self] in
+            guard let self, self.sinks.isEmpty, watch.replaced else { return }
+            Log.info("binary replaced, restarting on the new build")
+            exit(0)
+        }
+        t.resume()
+        upgradeTimer = t
     }
 
     private func connect() {
