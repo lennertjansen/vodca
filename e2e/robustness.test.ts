@@ -14,15 +14,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { connect, type ItemSummary } from "vodca-client";
-import { BIN, fixture, startDaemon, waitFor } from "./harness.ts";
+import { BIN, fixture, PERF, startDaemon, waitFor } from "./harness.ts";
 
 const hookEnv = (home: string) => ({ ...process.env, VODCA_HOME: home });
-
-/**
- * Timing budgets are set on an Apple Silicon Mac. Slower machines (the Intel CI runner) scale them
- * with VODCA_PERF_SCALE; a real regression is several times slower and still fails.
- */
-const PERF = Number(process.env["VODCA_PERF_SCALE"] ?? 1) || 1;
 
 test("hook never waits on a stalled daemon", async () => {
   const h = await startDaemon();
@@ -193,7 +187,7 @@ test("daemon stop does not wait for idle clients to disconnect", async () => {
       h.daemon.once("exit", () => r());
     });
     const ms = performance.now() - t;
-    assert.ok(ms < 1500, `daemon took ${ms.toFixed(0)} ms to exit with an idle client`);
+    assert.ok(ms < 1500 * PERF, `daemon took ${ms.toFixed(0)} ms to exit with an idle client`);
   } finally {
     idle.destroy();
     await h.stop();

@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import type { Item, ItemSummary } from "vodca-client";
-import { fixture, type Harness, startDaemon, waitFor } from "./harness.ts";
+import { fixture, type Harness, PERF, startDaemon, waitFor } from "./harness.ts";
 
 let h: Harness;
 before(async () => {
@@ -17,7 +17,7 @@ test("hook spools a Stop payload and the daemon turns it into an inbox item", as
   const r = h.run(["hook", "claude-code"], fixture("hooks/claude-code/stop-ghostty.json"));
   assert.equal(r.code, 0);
   assert.equal(r.stdout, "");
-  assert.ok(r.ms < 200, `hook took ${r.ms.toFixed(0)} ms`);
+  assert.ok(r.ms < 200 * PERF, `hook took ${r.ms.toFixed(0)} ms`);
   const c = await h.client();
   const items = await waitFor(async () => {
     const list = await c.request<ItemSummary[]>("inbox.list", { limit: 5 });
@@ -97,7 +97,7 @@ test("hook with no daemon running still spools and exits 0", async () => {
     const ms = performance.now() - t;
     assert.equal(r.status, 0);
     assert.equal(r.stdout, "");
-    assert.ok(ms < 300, `took ${ms.toFixed(0)} ms`);
+    assert.ok(ms < 300 * PERF, `took ${ms.toFixed(0)} ms`);
     assert.equal(rd(j(home, "spool")).filter((n) => n.endsWith(".json")).length, 1);
   } finally {
     rmSync(home, { recursive: true, force: true });
