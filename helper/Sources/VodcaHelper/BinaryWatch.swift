@@ -25,3 +25,27 @@ struct BinaryWatch {
         return now != original
     }
 }
+
+/// The helper's side of restarting on an upgrade. It never decides alone: while connected it asks
+/// the daemon, one question at a time. With no daemon there is nothing to interrupt, so it just goes.
+final class HelperRetire {
+    private let watch: BinaryWatch
+    private var asking = false
+
+    init(watch: BinaryWatch) {
+        self.watch = watch
+    }
+
+    func tick(sinksOpen: Bool, connected: Bool, ask: (@escaping (Bool) -> Void) -> Void, exit: @escaping () -> Void) {
+        guard !sinksOpen, !asking, watch.replaced else { return }
+        guard connected else {
+            exit()
+            return
+        }
+        asking = true
+        ask { [weak self] yes in
+            self?.asking = false
+            if yes { exit() }
+        }
+    }
+}

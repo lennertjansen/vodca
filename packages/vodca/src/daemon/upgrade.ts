@@ -13,25 +13,26 @@ export function fileIdentity(path: string): string | null {
 /**
  * Spec 00: daemon upgrades restart when idle. `brew upgrade` replaces the app, and Homebrew's
  * sandboxed install steps cannot reach launchd, so the daemon notices by itself. Once its executable
- * has been replaced and nothing is busy, it asks to restart; launchd's KeepAlive starts the new
- * build. A path that is briefly absent (mid-swap) is not a change.
+ * has been replaced it asks `retire`, which decides inside the playback queue; on yes it restarts
+ * and launchd's KeepAlive starts the new build. A path briefly absent (mid-swap) is not a change.
  */
 export class UpgradeWatch {
   private readonly original: string | null;
   private timer: NodeJS.Timeout | null = null;
+  private checking = false;
   private readonly path: string;
-  private readonly busy: () => boolean;
+  private readonly retire: () => Promise<boolean>;
   private readonly restart: () => void;
 
-  constructor(path: string, busy: () => boolean, restart: () => void) {
+  constructor(path: string, retire: () => Promise<boolean>, restart: () => void) {
     this.path = path;
-    this.busy = busy;
+    this.retire = retire;
     this.restart = restart;
     this.original = fileIdentity(path);
   }
 
   start(everyMs: number): void {
-    this.timer = setInterval(() => this.check(), everyMs);
+    this.timer = setInterval(() => void this.check(), everyMs);
   }
 
   stop(): void {
@@ -39,11 +40,17 @@ export class UpgradeWatch {
     this.timer = null;
   }
 
-  check(): void {
+  async check(): Promise<void> {
+    if (this.checking) return;
     const now = fileIdentity(this.path);
     if (now === null || this.original === null || now === this.original) return;
-    if (this.busy()) return;
-    this.stop();
-    this.restart();
+    this.checking = true;
+    try {
+      if (!(await this.retire())) return;
+      this.stop();
+      this.restart();
+    } finally {
+      this.checking = false;
+    }
   }
 }

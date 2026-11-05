@@ -21,7 +21,12 @@ import type { TtsProvider } from "../synth/provider.ts";
 import { VERSION } from "../version.ts";
 import { type Config, loadConfig } from "./config.ts";
 import { Inbox } from "./inbox.ts";
-import { InvalidPositionError, NoSinkError, PlaybackController } from "./playback.ts";
+import {
+  InvalidPositionError,
+  NoSinkError,
+  PlaybackController,
+  RestartingError,
+} from "./playback.ts";
 import { Policy, ruleFor } from "./policy.ts";
 import { type Connection, RpcFault, RpcServer } from "./server.ts";
 import { Spool } from "./spool.ts";
@@ -75,6 +80,8 @@ export class Daemon {
   private readonly upgrade: { path: string; everyMs: number } | undefined;
   private provider: TtsProvider | null = null;
   private sink: RemoteSink | null = null;
+  /** The helper was told it may exit: no stream opens until a sink registers again (review 15). */
+  private sinkRetiring = false;
   private sinkConn: Connection | null = null;
   private helperConn: Connection | null = null;
   private readonly releaseLock: () => void;
@@ -148,7 +155,7 @@ export class Daemon {
       state: this.state,
       log: opts.log,
       synth: this.synth,
-      sink: () => this.sink,
+      sink: () => (this.sinkRetiring ? null : this.sink),
       getItem: (id) => this.inbox.get(id),
       scriptOf: (item) => this.scriptOf(item),
       redact: () => this.config.speech.redact,
@@ -342,6 +349,14 @@ export class Daemon {
       rate_steps: this.config.playback.rate_steps,
       skip_seconds: this.config.playback.skip_seconds,
     }));
+    s.on("upgrade.helper_may_exit", async () => {
+      if (this.state.get().queue.length > 0) return { ok: false };
+      const ok = await this.playback.whenIdle(() => {
+        this.sinkRetiring = true;
+        return true;
+      });
+      return { ok: ok === true };
+    });
     s.on("helper.report", (p, conn) => {
       const r = HelperReportSchema.safeParse(p);
       if (!r.success) throw new RpcFault(ErrorCode.invalidParams, "invalid helper report");
@@ -404,6 +419,11 @@ export class Daemon {
     } catch (e) {
       if (e instanceof NoSinkError)
         throw new RpcFault(ErrorCode.noSink, "no audio sink connected, is vodca-helper running?");
+      if (e instanceof RestartingError)
+        throw new RpcFault(
+          ErrorCode.restarting,
+          "vodca is restarting on a new build, try again in a moment",
+        );
       throw e;
     }
   }
@@ -417,12 +437,14 @@ export class Daemon {
     sink.once("gone", () => {
       if (this.sink === sink) {
         this.sink = null;
+        this.sinkRetiring = false;
         this.sinkConn = null;
         this.state.update((s) => ({ ...s, sink: { connected: false, client: null } }));
         this.log.info("sink disconnected", { client: sink.client });
       }
     });
     this.sink = sink;
+    this.sinkRetiring = false;
     this.sinkConn = conn;
     this.state.update((s) => ({ ...s, sink: { connected: true, client: sink.client } }));
     this.log.info("sink registered", { client: sink.client });
@@ -480,12 +502,8 @@ export class Daemon {
     if (this.upgrade) {
       this.upgradeWatch = new UpgradeWatch(
         this.upgrade.path,
-        () => {
-          // Never preempts: playing, starting, paused, a failed item to resume, or replies queued.
-          const s = this.state.get();
-          const free = s.playback.status === "idle" || s.playback.status === "ended";
-          return !free || s.queue.length > 0;
-        },
+        // Never preempts: decided inside the playback queue, and no new play starts after a yes.
+        async () => this.state.get().queue.length === 0 && (await this.playback.retire()),
         () => {
           this.log.info("binary replaced, restarting on the new build");
           void this.stop();

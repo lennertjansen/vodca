@@ -2420,6 +2420,25 @@
       ],
       "additionalProperties": false
     },
+    "upgrade.helper_may_exit.params": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "upgrade.helper_may_exit.result": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "ok"
+      ],
+      "additionalProperties": false
+    },
     "helper.report.params": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",

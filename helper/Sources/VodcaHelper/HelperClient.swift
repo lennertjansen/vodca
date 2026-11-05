@@ -86,19 +86,30 @@ final class HelperClient {
         startUpgradeWatch()
     }
 
-    /// Under launchd (VODCA_MANAGED in the plist): once this executable has been replaced and no
-    /// audio stream is open, exit; KeepAlive starts the new build. Run by hand, never.
+    /// Under launchd (VODCA_MANAGED in the plist): once this executable has been replaced, ask the
+    /// daemon, which decides inside its playback queue, and exit on yes; KeepAlive starts the new
+    /// build. No open stream is not enough: the daemon may be between two streams (review 15).
+    /// Run by hand, never.
     private func startUpgradeWatch() {
         let env = ProcessInfo.processInfo.environment
         guard env["VODCA_MANAGED"] == "1", let path = Bundle.main.executablePath else { return }
-        let watch = BinaryWatch(path: path)
+        let retire = HelperRetire(watch: BinaryWatch(path: path))
         let every = (Double(env["VODCA_UPGRADE_CHECK_MS"] ?? "") ?? 30_000) / 1000
         let t = DispatchSource.makeTimerSource(queue: queue)
         t.schedule(deadline: .now() + every, repeating: every)
         t.setEventHandler { [weak self] in
-            guard let self, self.sinks.isEmpty, watch.replaced else { return }
-            Log.info("binary replaced, restarting on the new build")
-            exit(0)
+            guard let self else { return }
+            let conn = self.connection
+            retire.tick(sinksOpen: !self.sinks.isEmpty, connected: conn?.isOpen == true, ask: { answer in
+                conn?.request("upgrade.helper_may_exit") { r in
+                    if case .success(let v) = r { answer((v as? [String: Any])?["ok"] as? Bool ?? false) }
+                    // A daemon without this method, or an error: not a yes.
+                    else { answer(false) }
+                }
+            }, exit: {
+                Log.info("binary replaced, restarting on the new build")
+                exit(0)
+            })
         }
         t.resume()
         upgradeTimer = t

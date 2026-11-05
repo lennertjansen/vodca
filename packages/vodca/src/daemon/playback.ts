@@ -105,6 +105,7 @@ export class PlaybackController {
   private anchor: AnchorState | null = null;
   private boundSink: Sink | null = null;
   private chain: Promise<unknown> = Promise.resolve();
+  private retired = false;
   private lastPersist = 0;
   private readonly onPosition = (p: SinkPosition) => this.handlePosition(p);
   private readonly onState = (s: SinkStateEvent) => this.handleSinkState(s);
@@ -129,15 +130,42 @@ export class PlaybackController {
    */
   playIfIdle(item: Item, from?: Anchor): Promise<"started" | "busy" | "empty"> {
     return this.serial(async () => {
-      const st = this.o.state.get().playback.status;
-      if (this.session || st === "playing" || st === "loading" || st === "paused" || st === "error")
-        return "busy";
+      if (this.busy()) return "busy";
       return (await this.doPlay(item, from)) ? "started" : "empty";
     });
   }
 
+  /**
+   * Runs `fn` only if playback is free, decided inside the command queue: every play accepted
+   * before this call has already run, so one still starting counts as busy (review 15).
+   */
+  whenIdle<T>(fn: () => T): Promise<T | null> {
+    return this.serial(async () => (this.busy() ? null : fn()));
+  }
+
+  /** Restart on upgrade: true when idle, and from then on no new play starts (review 15). */
+  async retire(): Promise<boolean> {
+    const ok = await this.whenIdle(() => {
+      this.retired = true;
+      return true;
+    });
+    return ok === true;
+  }
+
+  private busy(): boolean {
+    const st = this.o.state.get().playback.status;
+    return (
+      this.session !== null ||
+      st === "playing" ||
+      st === "loading" ||
+      st === "paused" ||
+      st === "error"
+    );
+  }
+
   /** False when the item renders to nothing to say. */
   private async doPlay(item: Item, from?: Anchor): Promise<boolean> {
+    if (this.retired) throw new RestartingError();
     {
       const sink = this.o.sink();
       if (!sink) throw new NoSinkError();
@@ -767,6 +795,13 @@ export class InvalidPositionError extends Error {
   constructor(message: string) {
     super(message);
     this.name = "InvalidPositionError";
+  }
+}
+
+export class RestartingError extends Error {
+  constructor() {
+    super("restarting on a new build");
+    this.name = "RestartingError";
   }
 }
 
