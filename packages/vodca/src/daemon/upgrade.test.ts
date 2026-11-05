@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileIdentity, UpgradeWatch } from "./upgrade.ts";
 
-test("restarts only after a real replacement, and only when not busy", () => {
+test("restarts only after a real replacement, and only when retiring is allowed", async () => {
   const dir = mkdtempSync(join(tmpdir(), "vodca-up-"));
   try {
     const p = join(dir, "vodca");
@@ -14,21 +14,21 @@ test("restarts only after a real replacement, and only when not busy", () => {
     let restarts = 0;
     const w = new UpgradeWatch(
       p,
-      () => busy,
+      async () => !busy,
       () => restarts++,
     );
-    w.check();
+    await w.check();
     assert.equal(restarts, 0, "unchanged");
     rmSync(p);
-    w.check();
+    await w.check();
     assert.equal(restarts, 0, "absent mid-swap is not a change");
     writeFileSync(`${p}.new`, "new build");
     renameSync(`${p}.new`, p);
     busy = true;
-    w.check();
+    await w.check();
     assert.equal(restarts, 0, "busy waits");
     busy = false;
-    w.check();
+    await w.check();
     assert.equal(restarts, 1);
     assert.notEqual(fileIdentity(p), null);
   } finally {

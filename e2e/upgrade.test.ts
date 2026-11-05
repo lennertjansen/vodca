@@ -82,3 +82,48 @@ test("a daemon run by hand ignores it", async () => {
   await new Promise((r) => setTimeout(r, 600));
   assert.equal(exited(h), false);
 });
+
+test("a play still starting when the binary is replaced is not dropped", async () => {
+  const { h, stub, replace } = await boot({ VODCA_MANAGED: "1" });
+  const sink: TestSink = await connectTestSink(h.socket);
+  cleanups.push(async () => sink.close());
+  const status = async () => JSON.parse((await h.runAsync(["status", "--json"])).stdout) as State;
+  await waitFor(async () => (await status()).sink.connected);
+  sink.setDelay?.(800);
+  const say = h.runAsync(["say", "This request was accepted and must be spoken."]);
+  // sink.open is out and unacknowledged: published status is still idle.
+  await waitFor(async () => sink.calls.includes("sink.open"), 5000);
+  replace();
+  await new Promise((r) => setTimeout(r, 400));
+  assert.equal(exited(h), false, "a play in progress keeps the daemon alive");
+  sink.setDelay?.(0);
+  assert.equal((await say).code, 0);
+  await waitFor(async () => stub.requests.length >= 1, 5000);
+  assert.ok(!sink.calls.includes("sink.close"), sink.calls.join(","));
+  assert.equal((await h.runAsync(["stop"])).code, 0);
+  await waitFor(async () => exited(h), 5000);
+});
+
+test("the app asks before restarting: yes only when idle, and new plays wait for the new app", async () => {
+  const { h, stub } = await boot({});
+  const sink: TestSink = await connectTestSink(h.socket);
+  cleanups.push(async () => sink.close());
+  const status = async () => JSON.parse((await h.runAsync(["status", "--json"])).stdout) as State;
+  await waitFor(async () => (await status()).sink.connected);
+  const ask = async () => (await sink.client.request("upgrade.helper_may_exit")) as { ok: boolean };
+
+  assert.equal((await h.runAsync(["say", "Playing, so the app must stay."])).code, 0);
+  await waitFor(async () => stub.requests.length >= 1);
+  assert.equal((await ask()).ok, false, "busy between or during streams");
+  assert.equal((await h.runAsync(["stop"])).code, 0);
+
+  assert.equal((await ask()).ok, true);
+  // The app is about to go: nothing may open a stream on it now.
+  const during = await h.runAsync(["say", "Too early."]);
+  assert.equal(during.code, 1);
+  assert.match(during.stderr, /no audio sink/);
+  // The new build registers: back to normal.
+  await sink.client.request("sink.register", { formats: ["pcm_s16le"], sample_rates: [24000] });
+  assert.equal((await h.runAsync(["say", "Back."])).code, 0);
+  await h.runAsync(["stop"]);
+});

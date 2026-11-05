@@ -10,7 +10,7 @@ import { buildScript } from "../speech/script.ts";
 import { SegmentCache } from "../synth/cache.ts";
 import { FakeProvider } from "../synth/fake.ts";
 import { ProviderError, type SynthChunk } from "../synth/provider.ts";
-import { NoSinkError, PlaybackController } from "./playback.ts";
+import { NoSinkError, PlaybackController, RestartingError } from "./playback.ts";
 import { StateStore } from "./state.ts";
 import { Synthesizer } from "./synthesizer.ts";
 import { usageTotals } from "./usage.ts";
@@ -511,4 +511,16 @@ test("stepping down from 1.1 reaches 1 even when the sink reports speed as a 32-
   });
   assert.equal(t.state.get().playback.rate, 1.1, "positions never overwrite the chosen speed");
   assert.equal(await t.ctl.step(-1, [1, 1.1, 1.25, 1.4]), 1);
+});
+
+test("review 15: retire waits for a play in progress, and no play starts after it", async () => {
+  const t = setup();
+  const it = item("retire me");
+  const playing = t.play(it);
+  // Asked while that play is still in the queue: it runs first, so this is a no.
+  assert.equal(await t.ctl.retire(), false);
+  await playing;
+  await t.ctl.stop();
+  assert.equal(await t.ctl.retire(), true);
+  await assert.rejects(t.play(it), RestartingError);
 });
