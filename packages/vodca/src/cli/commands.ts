@@ -216,7 +216,14 @@ export async function main(argv: string[]): Promise<number> {
     }
     case "version":
     case "--version":
+    case "-v":
       out(`vodca ${VERSION}`);
+      return 0;
+    // Asking for help is not a mistake: stdout, exit 0. Unknown commands stay a usage error.
+    case "help":
+    case "--help":
+    case "-h":
+      out(USAGE);
       return 0;
     default:
       err(USAGE);
