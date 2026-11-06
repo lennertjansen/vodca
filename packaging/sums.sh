@@ -3,7 +3,7 @@
 # replaced atomically, never appended to (review 13). Run by release.sh; safe to run on its own.
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
-version=$(node -p "require('$root/packages/vodca/package.json').version")
+version="${VODCA_VERSION:-$(node -p "require('$root/packages/vodca/package.json').version")}"
 out="${VODCA_RELEASE_DIR:-$root/dist/release}"
 cd "$out"
 set -- VoDCA-"$version"-*.zip

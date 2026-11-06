@@ -21,9 +21,26 @@ while [ $# -gt 0 ]; do
   esac
   shift
 done
-version=$(node -p "require('$root/packages/vodca/package.json').version")
-grep -q "\"$version\"" "$root/packages/vodca/src/version.ts" || { echo "version.ts disagrees with $version, run packaging/set-version.sh" >&2; exit 1; }
-grep -q "\"$version\"" "$root/helper/Sources/VodcaHelper/main.swift" || { echo "helper version disagrees with $version" >&2; exit 1; }
+# What gets notarized is exactly one commit: captured once and exported to a private directory with
+# freshly installed dependencies, so nothing in this checkout, ignored files included, can reach the
+# build, even if it changes while the build runs. Trial builds use the working tree.
+src="$root"
+commit="$(git -C "$root" rev-parse HEAD)+working-tree"
+if [ "$notarize" = 1 ]; then
+  if [ -n "$(git -C "$root" status --porcelain)" ]; then
+    echo "uncommitted changes, commit them or use --no-notarize for a trial build:" >&2
+    git -C "$root" status --short >&2
+    exit 1
+  fi
+  commit=$(git -C "$root" rev-parse HEAD)
+  src=$(mktemp -d "${TMPDIR:-/tmp}/vodca-release.XXXXXX")
+  trap 'rm -rf "$src"' EXIT
+  git -C "$root" archive "$commit" | tar -x -C "$src"
+  (cd "$src" && pnpm install --frozen-lockfile >/dev/null)
+fi
+version=$(node -p "require('$src/packages/vodca/package.json').version")
+grep -q "\"$version\"" "$src/packages/vodca/src/version.ts" || { echo "version.ts disagrees with $version, run packaging/set-version.sh" >&2; exit 1; }
+grep -q "\"$version\"" "$src/helper/Sources/VodcaHelper/main.swift" || { echo "helper version disagrees with $version" >&2; exit 1; }
 if [ "$unsigned" = 1 ]; then
   identity="-"
 else
@@ -50,14 +67,14 @@ for arch in $archs; do
   rm -rf "$work"
   app="$work/VoDCA.app"
   mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-  (cd "$root/packages/vodca" && pnpm exec bun build --compile --target="$bun_target" --outfile "$app/Contents/MacOS/vodca" src/cli/main.ts >/dev/null)
-  (cd "$root/helper" && swift build -c release --arch "$arch" --product vodca-helper >/dev/null)
-  cp "$(cd "$root/helper" && swift build -c release --arch "$arch" --show-bin-path)/vodca-helper" "$app/Contents/MacOS/vodca-helper"
-  sed "s/@VERSION@/$version/g" "$root/packaging/Info.plist.in" > "$app/Contents/Info.plist"
-  [ -f "$root/packaging/AppIcon.icns" ] && cp "$root/packaging/AppIcon.icns" "$app/Contents/Resources/AppIcon.icns"
+  (cd "$src/packages/vodca" && pnpm exec bun build --compile --target="$bun_target" --outfile "$app/Contents/MacOS/vodca" src/cli/main.ts >/dev/null)
+  (cd "$src/helper" && swift build -c release --arch "$arch" --product vodca-helper >/dev/null)
+  cp "$(cd "$src/helper" && swift build -c release --arch "$arch" --show-bin-path)/vodca-helper" "$app/Contents/MacOS/vodca-helper"
+  sed "s/@VERSION@/$version/g" "$src/packaging/Info.plist.in" > "$app/Contents/Info.plist"
+  [ -f "$src/packaging/AppIcon.icns" ] && cp "$src/packaging/AppIcon.icns" "$app/Contents/Resources/AppIcon.icns"
   # Inner executable first, then the bundle (which signs its main executable, the helper).
   codesign --force --sign "$identity" --options runtime $ts --identifier dev.vodca.cli \
-    --entitlements "$root/packaging/cli.entitlements" "$app/Contents/MacOS/vodca"
+    --entitlements "$src/packaging/cli.entitlements" "$app/Contents/MacOS/vodca"
   codesign --force --sign "$identity" --options runtime $ts "$app"
   codesign --verify --strict --deep "$app"
   zip="$out/VoDCA-$version-$arch.zip"
@@ -71,4 +88,5 @@ for arch in $archs; do
     spctl --assess --type execute "$app" >&2
   fi
 done
-VODCA_RELEASE_DIR="$out" "$root/packaging/sums.sh"
+echo "$commit" > "$out/COMMIT"
+VODCA_RELEASE_DIR="$out" VODCA_VERSION="$version" "$root/packaging/sums.sh"
