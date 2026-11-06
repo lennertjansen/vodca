@@ -22,7 +22,7 @@ function cask(sums: string): { status: number | null; stdout: string; stderr: st
 
 const good = `${"a".repeat(64)}  VoDCA-0.1.0-arm64.zip\n${"c".repeat(64)}  VoDCA-0.1.0-x86_64.zip\n`;
 
-test("3: the cask removes nothing on upgrade and restarts the services on the new build", () => {
+test("3: the cask removes nothing on upgrade", () => {
   const r = cask(good);
   assert.equal(r.status, 0, r.stderr);
   assert.doesNotMatch(
@@ -31,7 +31,8 @@ test("3: the cask removes nothing on upgrade and restarts the services on the ne
     "no uninstaller Homebrew would also run on upgrade",
   );
   assert.doesNotMatch(r.stdout, /args:\s+\["uninstall"\]/);
-  assert.match(r.stdout, /postflight do[\s\S]*"restart"/);
+  // Install steps run sandboxed without launchd's agents in view: the services restart themselves.
+  assert.doesNotMatch(r.stdout, /postflight/);
   assert.match(r.stdout, /vodca uninstall/, "caveats say how to remove it for good");
   assert.match(r.stdout, /depends_on macos: :sonoma/);
 });

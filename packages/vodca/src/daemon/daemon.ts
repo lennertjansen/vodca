@@ -21,12 +21,18 @@ import type { TtsProvider } from "../synth/provider.ts";
 import { VERSION } from "../version.ts";
 import { type Config, loadConfig } from "./config.ts";
 import { Inbox } from "./inbox.ts";
-import { InvalidPositionError, NoSinkError, PlaybackController } from "./playback.ts";
+import {
+  InvalidPositionError,
+  NoSinkError,
+  PlaybackController,
+  RestartingError,
+} from "./playback.ts";
 import { Policy, ruleFor } from "./policy.ts";
 import { type Connection, RpcFault, RpcServer } from "./server.ts";
 import { Spool } from "./spool.ts";
 import { StateStore } from "./state.ts";
 import { Synthesizer } from "./synthesizer.ts";
+import { UpgradeWatch } from "./upgrade.ts";
 import { usageTotals } from "./usage.ts";
 
 export interface DaemonOptions {
@@ -39,6 +45,11 @@ export interface DaemonOptions {
   /** Spec 01: hourly. Tests shorten it. */
   maintenanceIntervalMs?: number;
   inboxMaxAgeDays?: number;
+  /**
+   * The executable to watch for upgrades, when launchd runs this daemon. A daemon started by hand
+   * has none and never exits on its own.
+   */
+  upgrade?: { path: string; everyMs: number };
   /** Test seam: shorter backoff than spec 05's 0.5/1/2/4 s. */
   retryDelaysMs?: number[];
 }
@@ -66,13 +77,17 @@ export class Daemon {
   private readonly paths: Paths;
   private readonly env: NodeJS.ProcessEnv;
   private readonly injectedProvider: TtsProvider | undefined;
+  private readonly upgrade: { path: string; everyMs: number } | undefined;
   private provider: TtsProvider | null = null;
   private sink: RemoteSink | null = null;
+  /** The helper was told it may exit: no stream opens until a sink registers again (review 15). */
+  private sinkRetiring = false;
   private sinkConn: Connection | null = null;
   private helperConn: Connection | null = null;
   private readonly releaseLock: () => void;
   private readonly maintenanceIntervalMs: number;
   private maintenance: NodeJS.Timeout | null = null;
+  private upgradeWatch: UpgradeWatch | null = null;
   private stopping: Promise<void> | null = null;
   private resolveStopped: (() => void) | null = null;
   readonly stopped: Promise<void>;
@@ -82,6 +97,7 @@ export class Daemon {
     this.paths = opts.paths;
     this.env = opts.env ?? process.env;
     this.injectedProvider = opts.provider;
+    this.upgrade = opts.upgrade;
     // Ownership first: nothing mutable is loaded unless this process is the only daemon for the root.
     const lock = acquireLock(opts.paths.lock);
     if (!lock.ok) throw new DaemonAlreadyRunning(lock.pid);
@@ -139,7 +155,7 @@ export class Daemon {
       state: this.state,
       log: opts.log,
       synth: this.synth,
-      sink: () => this.sink,
+      sink: () => (this.sinkRetiring ? null : this.sink),
       getItem: (id) => this.inbox.get(id),
       scriptOf: (item) => this.scriptOf(item),
       redact: () => this.config.speech.redact,
@@ -333,6 +349,14 @@ export class Daemon {
       rate_steps: this.config.playback.rate_steps,
       skip_seconds: this.config.playback.skip_seconds,
     }));
+    s.on("upgrade.helper_may_exit", async () => {
+      if (this.state.get().queue.length > 0) return { ok: false };
+      const ok = await this.playback.whenIdle(() => {
+        this.sinkRetiring = true;
+        return true;
+      });
+      return { ok: ok === true };
+    });
     s.on("helper.report", (p, conn) => {
       const r = HelperReportSchema.safeParse(p);
       if (!r.success) throw new RpcFault(ErrorCode.invalidParams, "invalid helper report");
@@ -395,6 +419,11 @@ export class Daemon {
     } catch (e) {
       if (e instanceof NoSinkError)
         throw new RpcFault(ErrorCode.noSink, "no audio sink connected, is vodca-helper running?");
+      if (e instanceof RestartingError)
+        throw new RpcFault(
+          ErrorCode.restarting,
+          "vodca is restarting on a new build, try again in a moment",
+        );
       throw e;
     }
   }
@@ -408,12 +437,14 @@ export class Daemon {
     sink.once("gone", () => {
       if (this.sink === sink) {
         this.sink = null;
+        this.sinkRetiring = false;
         this.sinkConn = null;
         this.state.update((s) => ({ ...s, sink: { connected: false, client: null } }));
         this.log.info("sink disconnected", { client: sink.client });
       }
     });
     this.sink = sink;
+    this.sinkRetiring = false;
     this.sinkConn = conn;
     this.state.update((s) => ({ ...s, sink: { connected: true, client: sink.client } }));
     this.log.info("sink registered", { client: sink.client });
@@ -468,6 +499,18 @@ export class Daemon {
     }
     this.spool.start();
     this.spool.pruneQuarantine();
+    if (this.upgrade) {
+      this.upgradeWatch = new UpgradeWatch(
+        this.upgrade.path,
+        // Never preempts: decided inside the playback queue, and no new play starts after a yes.
+        async () => this.state.get().queue.length === 0 && (await this.playback.retire()),
+        () => {
+          this.log.info("binary replaced, restarting on the new build");
+          void this.stop();
+        },
+      );
+      this.upgradeWatch.start(this.upgrade.everyMs);
+    }
     this.maintenance = setInterval(() => this.maintain(), this.maintenanceIntervalMs);
     this.log.info("daemon started", {
       version: VERSION,
@@ -484,6 +527,7 @@ export class Daemon {
       await this.playback.stop().catch(() => {});
       await drained;
       this.spool.stop();
+      this.upgradeWatch?.stop();
       if (this.maintenance) clearInterval(this.maintenance);
       await this.server.close();
       this.releaseLock();

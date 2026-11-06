@@ -122,6 +122,12 @@ export async function waitFor<T>(fn: () => Promise<T | undefined | false>, ms = 
   }
 }
 
+/**
+ * Timing budgets are set on an Apple Silicon Mac. Slower machines (the Intel CI runner) scale them
+ * with VODCA_PERF_SCALE; a real regression is several times slower and still fails.
+ */
+export const PERF = Number(process.env["VODCA_PERF_SCALE"] ?? 1) || 1;
+
 /** Puts an environment variable back; assigning undefined would set the string "undefined". */
 export function restoreEnv(key: string, value: string | undefined): void {
   if (value === undefined) delete process.env[key];

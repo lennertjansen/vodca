@@ -237,9 +237,9 @@ async function waitForAccessibility(
 }
 
 /**
- * Restarts the daemon and the app when they are installed for this data root, so a new build takes
- * over after an upgrade (review 13). Nothing installed: says so. Always exits 0: Homebrew runs it
- * after every install and upgrade, and a restart that cannot happen must not fail those.
+ * Restarts the daemon and the app when they are installed for this data root, right away, whatever
+ * is playing. They restart by themselves after an upgrade once idle; this is the manual way.
+ * Nothing installed: says so.
  */
 export function restartAll(io: Out): number {
   const root = process.env["VODCA_HOME"] ?? "";

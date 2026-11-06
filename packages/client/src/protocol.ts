@@ -192,6 +192,7 @@ export const ErrorCode = {
   internal: -32603,
   protocolMismatch: -32010,
   noSink: -32020,
+  restarting: -32023,
   noItem: -32021,
   invalidPosition: -32022,
   providerAuth: -32030,

@@ -66,6 +66,11 @@ export const methods = {
       skip_seconds: z.number().positive(),
     }),
   },
+  /**
+   * The helper's executable was replaced: may it exit now? Answered inside the playback queue. On
+   * yes no new stream opens on it; plays get "no audio sink" until the new helper registers.
+   */
+  "upgrade.helper_may_exit": { params: Empty, result: z.object({ ok: z.boolean() }) },
   "helper.report": { params: HelperReportSchema, result: Ok },
   pause: { params: Empty, result: StateSchema },
   resume: { params: Empty, result: StateSchema },
