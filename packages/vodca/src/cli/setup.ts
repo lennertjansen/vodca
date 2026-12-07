@@ -25,6 +25,7 @@ import {
   openCodeVersion,
   selfCommand,
 } from "./manage.ts";
+import { putOnPath, removeFromPath } from "./pathlink.ts";
 
 export interface SetupOptions {
   /** Answer yes to every question; required without a terminal. */
@@ -56,7 +57,8 @@ const KEY_SHAPE = /^[A-Za-z0-9_-]{16,256}$/;
 
 /**
  * Spec 08: `vodca setup`. Idempotent; every step says what it did. Key to the Keychain, daemon and
- * VoDCA.app as launch agents, hooks for the agents found, Accessibility, then doctor.
+ * VoDCA.app as launch agents, `vodca` on PATH, hooks for the agents found, Accessibility, then
+ * doctor.
  */
 export async function setup(paths: Paths, o: SetupOptions, io: Out): Promise<number> {
   const interactive = process.stdin.isTTY === true && !o.yes;
@@ -129,7 +131,22 @@ export async function setup(paths: Paths, o: SetupOptions, io: Out): Promise<num
   io.out(`app       ${h.message}`);
   if (!h.ok) return 1;
 
-  // 4. Hooks for the agents on this machine.
+  // 4. `vodca` on PATH. Homebrew links it already; an app dragged to Applications has no link yet.
+  // Whatever happens here, setup goes on: everything else works by absolute path.
+  const self = selfCommand();
+  try {
+    const lines =
+      self.length === 1 && self[0]
+        ? putOnPath(self[0], paths.installs)
+        : ["skipped: this is not the compiled vodca"];
+    lines.forEach((l, i) => {
+      io.out(`${i === 0 || l.startsWith("not linked") ? "path     " : "         "} ${l}`);
+    });
+  } catch (e) {
+    io.out(`path      not linked: ${e instanceof Error ? e.message : String(e)}`);
+  }
+
+  // 5. Hooks for the agents on this machine.
   const found = detectAgents();
   if (found.length === 0)
     io.out("hooks     no supported agent found; add one later with vodca hooks install <agent>");
@@ -156,7 +173,7 @@ export async function setup(paths: Paths, o: SetupOptions, io: Out): Promise<num
     }
   }
 
-  // 5. Accessibility, granted to VoDCA.app; only selection capture needs it.
+  // 6. Accessibility, granted to VoDCA.app; only selection capture needs it.
   const granted = await waitForAccessibility(
     paths,
     interactive ? (o.accessibilityWaitMs ?? 120_000) : 0,
@@ -176,7 +193,7 @@ export async function setup(paths: Paths, o: SetupOptions, io: Out): Promise<num
         : "access    the app has not reported yet; vodca doctor shows it once it runs",
   );
 
-  // 6. Doctor.
+  // 7. Doctor.
   io.out("");
   let reachable = false;
   let sink = false;
@@ -264,7 +281,7 @@ export interface UninstallOptions {
 }
 
 /**
- * Undo setup: hooks out (configs restored), launch agents of this data root removed; with --purge,
+ * Undo setup: hooks out (configs restored), the PATH link setup made removed, launch agents of this data root removed; with --purge,
  * data and key too, but only once both services are confirmed stopped and every hook is out
  * (review 12).
  */
@@ -279,6 +296,14 @@ export function uninstallAll(paths: Paths, o: UninstallOptions, io: Out): number
       hooksFailed = true;
       io.err(`hooks     ${it.name}: ${e instanceof Error ? e.message : String(e)}`);
     }
+  }
+  // The link setup made, and only that one. A link it cannot remove counts like a hook left in.
+  try {
+    const line = removeFromPath(paths.installs);
+    if (line) io.out(`path      ${line}`);
+  } catch (e) {
+    hooksFailed = true;
+    io.err(`path      ${e instanceof Error ? e.message : String(e)}`);
   }
   let servicesFailed = false;
   const root = process.env["VODCA_HOME"] ?? "";
