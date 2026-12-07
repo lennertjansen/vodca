@@ -2,6 +2,8 @@
 
 Voice Daemon for Coding Agents. It reads coding agent replies aloud and speaks any text you select. Works for Claude Code, Codex, Cursor and OpenCode, whether they run in Ghostty, Zed or Cursor.
 
+Website: [vodca.dev](https://vodca.dev)
+
 ## What it does
 
 - **Captures every reply** from your agents into a local inbox, silently. Nothing is spoken or sent anywhere until you ask.
