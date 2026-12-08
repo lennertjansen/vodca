@@ -1,5 +1,6 @@
 // Draws the VoDCA app icon and writes packaging/AppIcon.icns.
-// usage: swift packaging/make-icon.swift
+// usage: swift packaging/make-icon.swift [preview.png]
+//   preview.png  also write the 1024 px rendering there, to look at it
 import AppKit
 
 let size: CGFloat = 1024
@@ -19,20 +20,23 @@ NSGradient(colors: [NSColor(calibratedRed: 0.11, green: 0.12, blue: 0.20, alpha:
                     NSColor(calibratedRed: 0.05, green: 0.05, blue: 0.09, alpha: 1)])!
     .draw(in: shape, angle: -90)
 NSGraphicsContext.current?.restoreGraphicsState()
-// The waveform, in an accent gradient.
-let config = NSImage.SymbolConfiguration(pointSize: 470, weight: .semibold)
-if let symbol = NSImage(systemSymbolName: "waveform", accessibilityDescription: nil)?.withSymbolConfiguration(config) {
-    let s = symbol.size
-    let target = NSRect(x: (size - s.width) / 2, y: (size - s.height) / 2, width: s.width, height: s.height)
-    let tinted = NSImage(size: s)
-    tinted.lockFocus()
-    NSGradient(colors: [NSColor(calibratedRed: 0.40, green: 0.85, blue: 1.00, alpha: 1),
-                        NSColor(calibratedRed: 0.55, green: 0.45, blue: 1.00, alpha: 1)])!
-        .draw(in: NSRect(origin: .zero, size: s), angle: 0)
-    symbol.draw(in: NSRect(origin: .zero, size: s), from: .zero, operation: .destinationIn, fraction: 1)
-    tinted.unlockFocus()
-    tinted.draw(in: target)
+// The mark, drawn by hand (no SF Symbol: Apple does not allow those in app icons): six rounded
+// bars, vertically centred, rising to the third bar and falling away more slowly, like a word being
+// spoken. One accent gradient runs across all of them.
+let heights: [CGFloat] = [150, 310, 440, 350, 220, 110]
+let barWidth: CGFloat = 64
+let gap: CGFloat = 44
+let markWidth = CGFloat(heights.count) * barWidth + CGFloat(heights.count - 1) * gap
+let left = (size - markWidth) / 2
+let bars = NSBezierPath()
+for (i, height) in heights.enumerated() {
+    let bar = NSRect(x: left + CGFloat(i) * (barWidth + gap), y: (size - height) / 2,
+                     width: barWidth, height: height)
+    bars.append(NSBezierPath(roundedRect: bar, xRadius: barWidth / 2, yRadius: barWidth / 2))
 }
+NSGradient(colors: [NSColor(calibratedRed: 0.40, green: 0.85, blue: 1.00, alpha: 1),
+                    NSColor(calibratedRed: 0.55, green: 0.45, blue: 1.00, alpha: 1)])!
+    .draw(in: bars, angle: 0)
 image.unlockFocus()
 
 let root = URL(fileURLWithPath: CommandLine.arguments[0]).deletingLastPathComponent()
@@ -59,6 +63,10 @@ p.executableURL = URL(fileURLWithPath: "/usr/bin/iconutil")
 p.arguments = ["-c", "icns", iconset.path, "-o", icns.path]
 try p.run()
 p.waitUntilExit()
+guard p.terminationStatus == 0 else { exit(1) }
 print(icns.path)
-try FileManager.default.copyItem(at: iconset.appendingPathComponent("icon_512x512@2x.png"),
-                                  to: URL(fileURLWithPath: "/tmp/vodca-shots/icon.png"))
+if CommandLine.arguments.count > 1 {
+    let preview = URL(fileURLWithPath: CommandLine.arguments[1])
+    try? FileManager.default.removeItem(at: preview)
+    try FileManager.default.copyItem(at: iconset.appendingPathComponent("icon_512x512@2x.png"), to: preview)
+}
