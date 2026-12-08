@@ -97,8 +97,9 @@ const npm = [...packages.keys()].sort().map((key) => packages.get(key));
 // Not walked above: Bun is a dev dependency, but the binary it compiles carries its runtime.
 const bun = json(join(resolve(root, "bun"), "package.json")).version;
 
-// What Bun's LICENSE.md lists as statically linked. I keep this list by hand and check it against
-// that file when I bump Bun.
+// What Bun's LICENSE.md lists as statically linked, minus the two entries it marks as Windows only
+// (libuv, Tigerbeetle's IO code). I keep this list by hand and check it against that file when I
+// bump Bun.
 const bunLinked = [
   ["JavaScriptCore and WebKit (WebCore)", "LGPL-2"],
   ["boringssl", "several licenses"],
@@ -112,6 +113,7 @@ const bunLinked = [
   ["libjpeg-turbo", "BSD-3-Clause, IJG, zlib"],
   ["libspng", "BSD-2-Clause"],
   ["libwebp", "BSD-3-Clause"],
+  ["LLVM libc++abi (`__cxa_thread_atexit` fallback)", "Apache-2.0 with LLVM exception"],
   ["lol-html", "BSD-3-Clause"],
   ["ls-hpack", "MIT"],
   ["ls-qpack", "MIT"],
@@ -121,6 +123,7 @@ const bunLinked = [
   ["simdutf", "Apache-2.0"],
   ["tinycc", "LGPL-2.1"],
   ["uSockets", "Apache-2.0"],
+  ["uucode", "MIT"],
   ["uWebSockets (fork)", "Apache-2.0"],
   ["zlib-ng", "zlib"],
   ["zstd", "BSD or GPL-2.0"],

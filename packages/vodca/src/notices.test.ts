@@ -38,6 +38,10 @@ test("the notices cover direct and transitive dependencies, the vendored code an
   ])
     assert.ok(notices.includes(heading), heading);
   assert.match(notices, /JavaScriptCore and WebKit \(WebCore\) \| LGPL-2/);
+  // Everything Bun's LICENSE.md lists for macOS is in the table: 26 rows under the two header rows.
+  assert.match(notices, /\| uucode \| MIT \|/);
+  assert.match(notices, /\| LLVM libc\+\+abi [^|]+\| Apache-2\.0 with LLVM exception \|/);
+  assert.equal(notices.split("\n## ")[1]?.match(/^\| /gm)?.length, 28);
   assert.match(notices, /oven-sh\/bun\/blob\/bun-v[\d.]+\/LICENSE\.md/);
   // Every section carries a license text, and nothing of my own is listed as third party.
   const sections = notices.split("\n### ").slice(1);

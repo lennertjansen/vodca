@@ -31,6 +31,7 @@ links. Bun itself is MIT licensed. Among the components it links:
 | libjpeg-turbo | BSD-3-Clause, IJG, zlib |
 | libspng | BSD-2-Clause |
 | libwebp | BSD-3-Clause |
+| LLVM libc++abi (`__cxa_thread_atexit` fallback) | Apache-2.0 with LLVM exception |
 | lol-html | BSD-3-Clause |
 | ls-hpack | MIT |
 | ls-qpack | MIT |
@@ -40,6 +41,7 @@ links. Bun itself is MIT licensed. Among the components it links:
 | simdutf | Apache-2.0 |
 | tinycc | LGPL-2.1 |
 | uSockets | Apache-2.0 |
+| uucode | MIT |
 | uWebSockets (fork) | Apache-2.0 |
 | zlib-ng | zlib |
 | zstd | BSD or GPL-2.0 |
