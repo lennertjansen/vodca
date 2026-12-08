@@ -21,6 +21,7 @@ import {
   defaultHelperPath,
   doctorChecks,
   HELPER_LABEL,
+  isTranslocated,
   type Out,
   openCodeVersion,
   selfCommand,
@@ -74,6 +75,16 @@ export async function setup(paths: Paths, o: SetupOptions, io: Out): Promise<num
     return a === "" || a === "y" || a === "yes";
   };
 
+  // An app opened straight from a download runs from a random read-only path that is gone after
+  // the next restart. A launch agent or a hook pointing there would break; nothing is written.
+  const helper = resolve(o.helper ?? defaultHelperPath());
+  if ([...selfCommand(), helper].some(isTranslocated)) {
+    io.err(
+      "vodca setup: macOS is running VoDCA from a temporary location. Move VoDCA.app to the Applications folder, open it from there, and set up again.",
+    );
+    return 1;
+  }
+
   // Attempted steps that failed; any one fails setup, whatever doctor says (review 12, R1).
   const failed: string[] = [];
   const fail = (what: string, why: string) => {
@@ -117,7 +128,6 @@ export async function setup(paths: Paths, o: SetupOptions, io: Out): Promise<num
   if (!d.ok) return 1;
 
   // 3. VoDCA.app. launchd has no working directory to resolve a relative path against (review 12).
-  const helper = resolve(o.helper ?? defaultHelperPath());
   if (!isExecutableFile(helper)) {
     io.err(`vodca setup: VoDCA.app not found at ${helper} (pass --helper <path>)`);
     return 1;
@@ -281,9 +291,9 @@ export interface UninstallOptions {
 }
 
 /**
- * Undo setup: hooks out (configs restored), the PATH link setup made removed, launch agents of this data root removed; with --purge,
- * data and key too, but only once both services are confirmed stopped and every hook is out
- * (review 12).
+ * Undo setup: hooks out (configs restored), the PATH link setup made removed, launch agents of
+ * this data root removed; with --purge, data and key too, but only once both services are
+ * confirmed stopped and every hook is out (review 12).
  */
 export function uninstallAll(paths: Paths, o: UninstallOptions, io: Out): number {
   let hooksFailed = false;

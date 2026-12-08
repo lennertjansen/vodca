@@ -135,13 +135,14 @@ export function putOnPath(
     }
     free.push({ dir, stale: st !== null });
     if (!isWritableDir(dir)) continue;
+    // Link under a temporary name, then rename: a stale link is replaced in one step.
+    const tmp = join(dir, `.vodca-${process.pid}.tmp`);
     try {
-      // Link under a temporary name, then rename: a stale link is replaced in one step.
-      const tmp = join(dir, `.vodca-${process.pid}.tmp`);
       rmSync(tmp, { force: true });
       symlinkSync(real, tmp);
       renameSync(tmp, link);
     } catch {
+      rmSync(tmp, { force: true });
       continue;
     }
     writeAtomic(recordPath(installs), JSON.stringify({ link, target: real }, null, 2));
