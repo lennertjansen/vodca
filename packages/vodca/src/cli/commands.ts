@@ -21,24 +21,25 @@ const readStdin = () =>
 
 const USAGE = `usage:
   vodca hook <agent>            spool a hook payload from stdin
-  vodca say [text]  (pour)      speak text from the argument or stdin
-  vodca say --raw [text] (neat) same, as written: no markdown or speech rules
+  vodca say [text]              speak text from the argument or stdin
+  vodca say --raw [text]        same, as written: no markdown or speech rules
+                                aliases: pour = say, neat = say --raw
   vodca play [id|latest]        play an inbox item
   vodca read                    read the latest agent reply from the start
   vodca pause | resume | toggle | stop
-  vodca seek <+s|-s|seg:N>       rewind or forward by seconds, or jump to a segment
-  vodca rate <0.75..2.0>
+  vodca seek <+s|-s|seg:N>      rewind or forward by seconds, or jump to a segment
+  vodca rate <0.75..2.0>        playback speed
   vodca status [--json]         daemon state
   vodca inbox [n]               newest items
   vodca daemon run|stop|status
   vodca daemon install|uninstall|start|restart     launchd agent
-  vodca helper install [--bin path]|uninstall|start|stop|status
+  vodca helper install [--bin path]|uninstall|start|restart|stop|status
   vodca hooks install|uninstall|status <agent>   claude-code, codex, cursor, opencode
   vodca hooks status            every agent
   vodca setup [--yes] [--key-stdin] [--helper path]   key, daemon, app, agent hooks, Accessibility
   vodca restart                 restart the daemon and the app on the installed build
   vodca uninstall [--purge]     remove hooks and launch agents; --purge also data and key
-  vodca doctor
+  vodca doctor                  check the daemon, the app, the key and the hooks
   vodca version`;
 
 /** launchd-run daemons (VODCA_MANAGED in the plist) restart themselves after an upgrade. */
@@ -251,7 +252,13 @@ export async function main(argv: string[]): Promise<number> {
     try {
       return await connect(paths.socket, { client: "cli", version: VERSION });
     } catch {
-      err("daemon not running, start with: vodca daemon run");
+      // Installed for this data root: launchd has it and it is down. Otherwise setup never ran here.
+      const installed = readPlistRoot(DAEMON_LABEL) === (process.env["VODCA_HOME"] ?? "");
+      err(
+        installed
+          ? "daemon not running, start it with: vodca restart"
+          : "daemon not running, VoDCA is not set up yet: run vodca setup",
+      );
       return null;
     }
   }
