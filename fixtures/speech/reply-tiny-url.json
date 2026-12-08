@@ -1,7 +1,7 @@
 {
   "blocks": [
     {
-      "text": "I've pulled #11 onto main, and the app is still running at localhost port 4747. The installer fix only matters the next time it runs, so nothing else changes now.",
+      "text": "I've pulled #11 onto main, and the server is still running at localhost port 8080. The deploy fix only matters the next time it runs, so nothing else changes now.",
       "heading": false
     }
   ]

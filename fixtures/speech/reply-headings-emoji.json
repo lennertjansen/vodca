@@ -1,0 +1,64 @@
+{
+  "blocks": [
+    {
+      "text": "Summary",
+      "heading": true
+    },
+    {
+      "text": "The weather import works end to end 🎉 All 14 stations load, and the dashboard shows live data.",
+      "heading": false
+    },
+    {
+      "text": "What I checked",
+      "heading": true
+    },
+    {
+      "text": "✅ Temperature: station to API to chart, all three agree within 0.1 degrees.",
+      "heading": false
+    },
+    {
+      "text": "✅ Wind: the units convert correctly (m/s to km/h).",
+      "heading": false
+    },
+    {
+      "text": "⚠️ Rainfall: 2 of 14 stations report in inches, so their totals look about 25 times too small.",
+      "heading": false
+    },
+    {
+      "text": "❌ Pressure: the feed returns null for every station since Tuesday.",
+      "heading": false
+    },
+    {
+      "text": "What the provider says",
+      "heading": true
+    },
+    {
+      "text": "Pressure readings are paused while we replace the sensors. Expect them back within about 2 weeks.",
+      "heading": false
+    },
+    {
+      "text": "So the pressure gap isn't our bug 👍 I'd hide that tile until the feed returns.",
+      "heading": false
+    },
+    {
+      "text": "Next",
+      "heading": true
+    },
+    {
+      "text": "Convert inches to millimeters for the two stations.",
+      "heading": false
+    },
+    {
+      "text": "Hide the pressure tile when the value is null.",
+      "heading": false
+    },
+    {
+      "text": "Add a \"last updated\" label, so stale data is obvious.",
+      "heading": false
+    },
+    {
+      "text": "Want me to do all three in one PR, or start with the rainfall fix?",
+      "heading": false
+    }
+  ]
+}

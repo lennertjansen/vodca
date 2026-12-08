@@ -1,0 +1,32 @@
+{
+  "blocks": [
+    {
+      "text": "Next is finishing step 3. After that, the plan runs steps 4 through 8 in order.",
+      "heading": false
+    },
+    {
+      "text": "Table with 8 rows, skipped.",
+      "heading": false
+    },
+    {
+      "text": "To finish step 3, I need you to try the planner by hand: command K in Chrome and in Safari's private window, plus the drag and drop. Then I open the PR, you read it, and we settle the open points. Your test also settles the default week start, which has been undecided until now.",
+      "heading": false
+    },
+    {
+      "text": "Two decisions are still open for later:",
+      "heading": false
+    },
+    {
+      "text": "Step 7 app shell: a service worker, or a native wrapper with a web view. Decide after step 3.",
+      "heading": false
+    },
+    {
+      "text": "Photo quality above 1.25x: tuning the resizer for food photos, or using the CDN's built-in scaling. Parked until there's a reason.",
+      "heading": false
+    },
+    {
+      "text": "Unless you want to reorder, I'd go straight to step 4 after step 3. The shopping list is what you'll use on every trip, and it doesn't depend on anything else.",
+      "heading": false
+    }
+  ]
+}

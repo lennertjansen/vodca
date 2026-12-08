@@ -1,7 +1,7 @@
 {
   "blocks": [
     {
-      "text": "The app is built and tested across PRs #1 to 6. #1 to 3 are merged, and #4 to 6 are open for you to merge. It isn't installed on your Mac yet, and your sheet isn't imported yet, because both should run from main after the merges.",
+      "text": "The site is built and tested across PRs #1 to 6. #1 to 3 are merged, and #4 to 6 are open for you to merge. It isn't deployed yet, and your recipes aren't imported yet, because both should run from main after the merges.",
       "heading": false
     },
     {
@@ -9,15 +9,15 @@
       "heading": false
     },
     {
-      "text": "#4 Calendar: current and longest streak, time practiced, a 12-month activity heatmap, and a month grid showing what you did each day and which redos are due when.",
+      "text": "#4 Planner: this week and next week, time spent cooking, a 12-month heatmap of what you cooked, and a month grid showing each day's meals and which leftovers are due when.",
       "heading": false
     },
     {
-      "text": "#5 Auto-start and 7:00 reminder: npm run install agent keeps the server running at localhost port 4747 from login. At 7:00 (or when the Mac wakes, if it was asleep) a notification lists the redos due today plus your streak. Clicking it opens the app.",
+      "text": "#5 Auto-start and 18:30 reminder: npm run install service keeps the server running at localhost port 3000 from login. At 18:30 (or when the Mac wakes, if it was asleep) a notification lists tonight's meal plus what to defrost. Clicking it opens the site.",
       "heading": false
     },
     {
-      "text": "#6 Import: reads the sheet export. I tested it against a copy of your sheet rebuilt from the screenshot. All 19 rows matched their real LeetCode problems, including the renamed NeetCode slug for Products of Array Except Self (to 238).",
+      "text": "#6 Import: reads the spreadsheet export. I tested it against a copy of your sheet rebuilt from the screenshot. All 19 rows matched their recipes, including the renamed slug for Slow Roast Tomatoes (to 238).",
       "heading": false
     },
     {
@@ -25,15 +25,15 @@
       "heading": false
     },
     {
-      "text": "Logging: press N, or just paste or drop a LeetCode/NeetCode URL anywhere in the app. Title, number, difficulty and topics fill in. You pick minutes, result and redo days, then command return saves.",
+      "text": "Adding: press N, or just paste or drop a recipe/blog URL anywhere on the site. Title, servings, time and tags fill in. You pick the category, rating and leftover days, then command return saves.",
       "heading": false
     },
     {
-      "text": "Redos: logging the same problem again clears its pending redo. LeetCode and NeetCode links to the same problem count as one problem.",
+      "text": "Leftovers: cooking the same recipe again clears its pending leftovers. Two links to the same recipe count as one recipe.",
       "heading": false
     },
     {
-      "text": "Tests: 22 unit tests and 6 browser tests pass. The browser tests use the real LeetCode and NeetCode sites.",
+      "text": "Tests: 22 unit tests and 6 browser tests pass. The browser tests use two real recipe pages.",
       "heading": false
     },
     {
@@ -45,19 +45,19 @@
       "heading": false
     },
     {
-      "text": "Screenshot reading is untested live: there's no API key on this machine, so that path is switched off. Prefill works from URLs alone. To turn it on, put ANTHROPIC API KEY in .env. It uses claude opus 5 5 and has no fallback model if Claude refuses a request.",
+      "text": "Photo import is untested live: there's no API key on this machine, so that path is switched off. Import works from URLs alone. To turn it on, put IMAGE API KEY in .env. It uses vision large 2 1 and has no fallback model if the service rejects a photo.",
       "heading": false
     },
     {
-      "text": "Import uses LeetCode's difficulty: \"Design Hash Table\" comes in as Easy, not the Medium (37.5%) you recorded from NeetCode. You can edit it in the Log.",
+      "text": "Import uses the site's difficulty: \"Lemon Drizzle Cake\" comes in as Easy, not the Medium (37.5%) you recorded in the sheet. You can edit it in the list.",
       "heading": false
     },
     {
-      "text": "Undated rows: LRU Cache and Reverse LinkedList get the date of the row above them (5 Oct), so they'll show as overdue redos.",
+      "text": "Undated rows: Fish Pie and Lentil Soup get the date of the row above them (5 Oct), so they'll show as overdue.",
       "heading": false
     },
     {
-      "text": "Self-merge was blocked: auto mode wouldn't let me merge PRs, so you'll need to merge each one.",
+      "text": "Auto-merge was blocked: branch protection wouldn't let me merge PRs, so you'll need to merge each one.",
       "heading": false
     },
     {
@@ -65,15 +65,15 @@
       "heading": false
     },
     {
-      "text": "Export the sheet (File, Download, .xlsx) to tracker.xlsx.",
+      "text": "Export the sheet (File, Download, .xlsx) to recipes.xlsx.",
       "heading": false
     },
     {
-      "text": "Tell me and I'll run npm run install agent and npm run import, or run them yourself.",
+      "text": "Tell me and I'll run npm run install service and npm run import, or run them yourself.",
       "heading": false
     },
     {
-      "text": "Open localhost port 4747 in Chrome, then menu, Cast, save and share, Install page as app. That gives it its own window and Dock icon.",
+      "text": "Open localhost port 3000 in Chrome, then menu, Cast, save and share, Install page as app. That gives it its own window and Dock icon.",
       "heading": false
     },
     {

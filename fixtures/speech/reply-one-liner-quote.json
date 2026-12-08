@@ -1,7 +1,7 @@
 {
   "blocks": [
     {
-      "text": "I sent the reminder again and it went through without errors. It should say \"4 redos due today\", and clicking it should open the app.",
+      "text": "I sent the test alert again and it went through without errors. It should say \"4 alerts active today\", and clicking it should open the dashboard.",
       "heading": false
     }
   ]

@@ -1,7 +1,7 @@
 {
   "blocks": [
     {
-      "text": "Hearing a reply first surfaces tone, pacing, and emphasis that flat text hides, so you catch sarcasm or hesitation before you judge the words. It also forces you to take in the whole message in order, instead of skimming to the parts you expect and missing the rest.",
+      "text": "Resizing before compressing gives the encoder fewer pixels to work with, so the file shrinks twice: once from the smaller dimensions and once from the quality setting. It also keeps fine detail sharper, because the encoder spends its budget on the pixels people will actually see instead of on ones the browser would throw away.",
       "heading": false
     }
   ]

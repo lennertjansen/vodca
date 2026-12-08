@@ -1,27 +1,27 @@
 {
   "blocks": [
     {
-      "text": "Put it at the repo root: writeup.md.",
+      "text": "Put it at the repo root: CHANGELOG.md.",
       "heading": false
     },
     {
-      "text": "Your code lives in cs336 basics, and the tests import from there. Notes inside that package can get mixed into the code you package up.",
+      "text": "Your code lives in csvport core, and the tests import from there. Notes inside that package can get mixed into the code you publish.",
       "heading": false
     },
     {
-      "text": "At the root, it sits next to the handout and is easy to find when you convert it later (pandoc writeup.md -o writeup.pdf).",
+      "text": "At the root, it sits next to the README and is easy to find when you convert it later (pandoc CHANGELOG.md -o changelog.pdf).",
       "heading": false
     },
     {
-      "text": "If you start adding images such as loss curves, a writeup folder holding writeup.md plus figures keeps things tidy. Plots come later in the assignment, so a single file is fine for now.",
+      "text": "If you start adding screenshots such as before and after tables, a docs folder holding CHANGELOG.md plus images keeps things tidy. Screenshots come later, so a single file is fine for now.",
       "heading": false
     },
     {
-      "text": "Also, data currently shows as untracked. Add it to .gitignore before you commit, because the TinyStories and OWT files are large.",
+      "text": "Also, samples currently shows as untracked. Add it to .gitignore before you commit, because the customer and orders exports are large.",
       "heading": false
     },
     {
-      "text": "I still couldn't render the PDF: the Read tool says pdftoppm is missing. This session probably started before you installed poppler and isn't picking up the new PATH. Restarting Claude Code should fix it if you want me to check the exact handout wording.",
+      "text": "I still couldn't open the spreadsheet: the converter says libreoffice is missing. This terminal probably started before you installed it and isn't picking up the new PATH. Opening a new terminal should fix it if you want me to check the exact column names.",
       "heading": false
     }
   ]

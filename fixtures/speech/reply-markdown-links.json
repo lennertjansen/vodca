@@ -1,0 +1,28 @@
+{
+  "blocks": [
+    {
+      "text": "The rate limiter is in, and it follows the approach from the token bucket write-up you sent. I opened PR #12 for it.",
+      "heading": false
+    },
+    {
+      "text": "Limits are per API key, 60 requests a minute by default. See the configuration reference for the other settings.",
+      "heading": false
+    },
+    {
+      "text": "A blocked request gets a 429 with a Retry After header, as RFC 6585 describes.",
+      "heading": false
+    },
+    {
+      "text": "The admin page at localhost port 8080 shows who is close to their limit.",
+      "heading": false
+    },
+    {
+      "text": "If you'd rather use a sliding window, this comparison explains the trade-off well. The short version: a sliding window is smoother, a token bucket is cheaper.",
+      "heading": false
+    },
+    {
+      "text": "More background is at example.com if you want it.",
+      "heading": false
+    }
+  ]
+}

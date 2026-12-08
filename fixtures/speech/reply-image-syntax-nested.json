@@ -1,0 +1,64 @@
+{
+  "blocks": [
+    {
+      "text": "I created GUIDE.md at the repo root. It isn't committed yet.",
+      "heading": false
+    },
+    {
+      "text": "What's in it: a section for each of the 21 flags that changes the output, grouped by stage, with (a)/(b)/... examples. Each example has an HTML comment saying what kind of image to use (a photo, a logo, a screenshot, etc.). The comments don't show up when you convert to PDF.",
+      "heading": false
+    },
+    {
+      "text": "What's left out: flags that only affect logging (verbose, quiet, trace, etc.). Those don't need guide entries.",
+      "heading": false
+    },
+    {
+      "text": "Header: the title and version block at the top lets pandoc GUIDE.md -o guide.pdf produce a proper title.",
+      "heading": false
+    },
+    {
+      "text": "Pictures: Section 7 needs before and after images, so add an images folder when you get there and embed them with ![](crop before.png).",
+      "heading": false
+    },
+    {
+      "text": "I got the flag list by parsing the help output with argparse. ImageMagick isn't actually installed (brew list imagemagick finds nothing), so the earlier install may have failed.",
+      "heading": false
+    },
+    {
+      "text": "On the playground notebook: using try.ipynb is fine and common for image work, as long as you keep it in its role:",
+      "heading": false
+    },
+    {
+      "text": "Good for: poking at behaviour (resize(0), odd aspect ratios), checking sizes on tiny inputs, looking at a preset's output, plotting histograms.",
+      "heading": false
+    },
+    {
+      "text": "The risks: hidden state from cells run out of order, and real code that never leaves the notebook. Results that depend on hidden state aren't reproducible.",
+      "heading": false
+    },
+    {
+      "text": "A workable split:",
+      "heading": false
+    },
+    {
+      "text": "Real implementations go in shrink core, and the tests are the measure of correctness.",
+      "heading": false
+    },
+    {
+      "text": "The notebook imports from shrink core and only explores. Put %load ext autoreload and %autoreload 2 at the top so your edits to the package show up without restarting the kernel.",
+      "heading": false
+    },
+    {
+      "text": "Anything that produces a number for the guide (timings, compression ratios, batch runs) should end up as a script you can re-run from scratch.",
+      "heading": false
+    },
+    {
+      "text": "Restart the kernel and \"Run All\" now and then to catch hidden-state bugs.",
+      "heading": false
+    },
+    {
+      "text": "The guide's benchmark section (bench log) points the same way: numbers should come from scripts and logs, not notebook cells.",
+      "heading": false
+    }
+  ]
+}

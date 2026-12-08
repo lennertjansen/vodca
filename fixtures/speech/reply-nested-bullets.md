@@ -1,21 +1,21 @@
-I applied all 38 accepted findings, each with a regression test, and CI is green on PRs #2, #3 and #4. Your installed daemon and helper are rebuilt from the latest code, `vodca doctor` passes every check, and a real sentence played through ElevenLabs.
+I finished all 38 items on the list, each with a regression test, and CI is green on PRs #2, #3 and #4. Your local server is rebuilt from the latest code, `npm run health` passes every check, and a real link redirected through the staging domain.
 
 **Biggest changes:**
-- **Playback controller rebuilt (PR #3):**
-  - Overlapping plays can no longer leave a stream open.
-  - The daemon keeps at most 3 s of audio queued ahead in the helper.
-  - After device loss, sleep, a reconnect or an error, nothing resumes on its own. When you resume, playback continues from a saved position that also survives a daemon restart.
-  - Rate-limit and server errors retry only before any audio of that segment has played.
-  - The daily character budget is enforced, and usage counts characters and credits separately.
-- **Requests are never cancelled.** Cancelled requests are billed in full, so an unneeded one finishes into the cache instead. That also fixed the seek double-billing.
-- **Helper sink rebuilt (PR #4):** the last words are no longer cut at higher speeds, and positions account for the stretcher's delay. A speed change resumes from the exact frame, and device loss holds the position at any speed.
-- **Protocol:** every method now has a schema, the Swift and TypeScript tests share the same fixtures, and CI catches schema drift.
+- **Redirect handler rebuilt (PR #3):**
+  - Overlapping lookups can no longer leave a connection open.
+  - The server keeps at most 3 s of click events queued ahead of the database.
+  - After a database restart, a deploy, a reconnect or an error, nothing replays on its own. When the queue resumes, counting continues from a saved offset that also survives a server restart.
+  - Timeouts and connection errors retry only before the redirect has been sent.
+  - The daily link limit is enforced, and usage counts links and clicks separately.
+- **Writes are never cancelled.** A cancelled write still holds its slug, so an unneeded one finishes into the cache instead. That also fixed the double counting on refresh.
+- **Stats page rebuilt (PR #4):** the last hour is no longer cut off in wider ranges, and the totals account for the queue's delay. Changing the range keeps the exact scroll position, and a lost connection holds the chart at any zoom.
+- **API:** every endpoint now has a schema, the Go and TypeScript tests share the same fixtures, and CI catches schema drift.
 
 **Bugs the new tests caught along the way:**
-- A SIGHUP sent right after startup could kill the daemon. Fixed.
-- The hook had become slow because it loaded the whole bundle on every agent turn. Startup dropped from 25.6 ms to 8.2 ms here, and CI had measured 59 ms against the 50 ms budget.
-- On the hotkey branch, the clipboard restore compared a value with itself, so it would overwrite a newer copy. It now restores only while the clipboard still holds our own copy, and abandons the capture if focus moved.
+- A SIGHUP sent right after startup could kill the server. Fixed.
+- The redirect had become slow because it loaded the whole config on every request. The median dropped from 25.6 ms to 8.2 ms here, and CI had measured 59 ms against the 50 ms budget.
+- On the import branch, the duplicate check compared a slug with itself, so it would overwrite a newer link. It now writes only while the slug is still free, and abandons the row if the owner changed.
 
 **Next:**
-1. **Codex re-check:** point it at `.local/review/06-fixes-recheck/brief.md`. It confirms each finding is resolved on the current branch heads. If it's clean, you can merge #2, then #3, then #4, and I'll rebase each next one onto main.
-2. **Hotkey test (still paused):** everything is installed with the fixes. Try ⌃⌥⌘S on a selection in Ghostty and in Zed's agent panel, plus ⌃⌥⌘P, ⌃⌥⌘←/→ and ⌃⌥⌘↑/↓, then tell me what happened.
+1. **Load test:** run `npm run load -- --duration 60`. It confirms each fix holds on the current branch heads. If it's clean, you can merge #2, then #3, then #4, and I'll rebase each next one onto main.
+2. **Shortcut test (still paused):** everything is deployed with the fixes. Try ⌘K on the dashboard in Chrome and in Safari, plus ⌘↵, ⌘←/→ and ⌘↑/↓, then tell me what happened.

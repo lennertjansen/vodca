@@ -1,0 +1,48 @@
+{
+  "blocks": [
+    {
+      "text": "All 8 problems on PR #5 are fixed, with a regression test for each. CI is green and your dev server is restarted with npm run health all green.",
+      "heading": false
+    },
+    {
+      "text": "Upload safety (the serious one): a dropped file now only counts as confirmed if you pressed Cmd+Return after dropping it, and the tab kept focus. If you drop something while an import is running, it isn't written and isn't discarded.",
+      "heading": false
+    },
+    {
+      "text": "One import at a time: a second command return during a running import is ignored until it finishes.",
+      "heading": false
+    },
+    {
+      "text": "command Z after an import: it now removes only the last batch. The previous batch's row count is also saved before anything replaces it.",
+      "heading": false
+    },
+    {
+      "text": "Quick zoom clicks: each click is read and applied as one operation, so three fast clicks land on 1.4.",
+      "heading": false
+    },
+    {
+      "text": "Progress bar: an older fade can no longer hide a newer import.",
+      "heading": false
+    },
+    {
+      "text": "Settings reload: the delimiter and date format now reload with the settings, not only when the page reloads.",
+      "heading": false
+    },
+    {
+      "text": "Docs and cleanup: the README now has the shortcut table, the upload rules with their tests, and the settings keys. The unused mapping fields are removed.",
+      "heading": false
+    },
+    {
+      "text": "Also fixed: CI caught a timing flake in an older browser test, which ran csvport import before the server had picked up the sample file. The test now waits for it.",
+      "heading": false
+    },
+    {
+      "text": "PR #5 can be merged. Use \"Create a merge commit\" or squash, either works now that it's a single branch on main. If you want to double-check the fixes first, the notes are in notes with one section per problem.",
+      "heading": false
+    },
+    {
+      "text": "After the merge, next up is the export side: better handling for quoted fields, dates, file paths and column names, plus duplicate detection.",
+      "heading": false
+    }
+  ]
+}
