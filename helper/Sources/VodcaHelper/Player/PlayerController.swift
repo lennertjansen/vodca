@@ -16,6 +16,9 @@ final class PlayerController: NSObject, NSMenuDelegate {
     /// Asks the client for an item's script, or for the inbox. Set by the helper client.
     var fetchItem: (String) -> Void = { _ in }
     var fetchInbox: () -> Void = {}
+    /// Set while the app was started by a person and is not set up: first in the menu, with a way
+    /// to quit. Under launchd it stays nil and the menu is what it always was.
+    var setupItem: (title: String, run: () -> Void)?
 
     override init() {
         super.init()
@@ -122,8 +125,21 @@ final class PlayerController: NSObject, NSMenuDelegate {
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
+        if let setupItem {
+            menu.addItem(action(setupItem.title, #selector(runSetupItem), key: ""))
+            menu.addItem(.separator())
+        }
+        defer {
+            if setupItem != nil {
+                menu.addItem(.separator())
+                let quit = NSMenuItem(title: "Quit VoDCA", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+                quit.target = NSApp
+                menu.addItem(quit)
+            }
+        }
         if !store.connected {
-            menu.addItem(disabled("Daemon not running: vodca daemon start"))
+            // Before setup there is no daemon to start, and no `vodca` on PATH to start it with.
+            menu.addItem(disabled(setupItem == nil ? "Daemon not running: vodca daemon start" : "Not set up yet"))
         } else {
             let pb = store.playback
             if let item = store.item, pb.itemId == item.id {
@@ -157,6 +173,7 @@ final class PlayerController: NSObject, NSMenuDelegate {
         return mi
     }
 
+    @objc private func runSetupItem() { setupItem?.run() }
     @objc private func toggle() { store.toggle() }
     @objc private func stop() { store.stop() }
     @objc private func togglePanelAction() { togglePanel() }
