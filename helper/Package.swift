@@ -8,7 +8,7 @@ let package = Package(
         .target(
             name: "CStretch",
             path: "Sources/CStretch",
-            exclude: ["vendor/LICENSE-signalsmith-stretch.txt", "vendor/LICENSE-signalsmith-linear.txt"],
+            exclude: ["vendor/LICENSE-signalsmith-stretch.txt", "vendor/LICENSE-signalsmith-linear.txt", "vendor/README.md"],
             cxxSettings: [.define("SIGNALSMITH_USE_ACCELERATE")],
             linkerSettings: [.linkedFramework("Accelerate")]
         ),

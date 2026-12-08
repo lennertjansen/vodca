@@ -72,6 +72,8 @@ for arch in $archs; do
   cp "$(cd "$src/helper" && swift build -c release --arch "$arch" --show-bin-path)/vodca-helper" "$app/Contents/MacOS/vodca-helper"
   sed "s/@VERSION@/$version/g" "$src/packaging/Info.plist.in" > "$app/Contents/Info.plist"
   [ -f "$src/packaging/AppIcon.icns" ] && cp "$src/packaging/AppIcon.icns" "$app/Contents/Resources/AppIcon.icns"
+  # The app carries MIT, BSD and LGPL licensed code: those notices and my own license travel with it.
+  cp "$src/LICENSE" "$src/THIRD_PARTY_NOTICES.md" "$app/Contents/Resources/"
   # Inner executable first, then the bundle (which signs its main executable, the helper).
   codesign --force --sign "$identity" --options runtime $ts --identifier dev.vodca.cli \
     --entitlements "$src/packaging/cli.entitlements" "$app/Contents/MacOS/vodca"

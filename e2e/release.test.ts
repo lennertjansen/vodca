@@ -77,6 +77,8 @@ test("a notarized release builds only the captured commit: mid-build edits and i
   put("packages/vodca/src/version.ts", 'export const VERSION = "0.1.0";\n');
   put("packages/vodca/src/cli/main.ts", "COMMITTED-CLI\n");
   put("helper/Sources/VodcaHelper/main.swift", 'let helperVersion = "0.1.0"\nCOMMITTED-HELPER\n');
+  put("LICENSE", "COMMITTED-LICENSE\n");
+  put("THIRD_PARTY_NOTICES.md", "COMMITTED-NOTICES\n");
   const git = (...a: string[]) =>
     spawnSync("git", ["-C", t, "-c", "user.email=t@t", "-c", "user.name=t", ...a], {
       encoding: "utf8",
@@ -128,5 +130,12 @@ esac
   assert.doesNotMatch(cli, /IGNORED-INPUT/, "ignored files stay out");
   assert.match(helper, /COMMITTED-HELPER/);
   assert.doesNotMatch(helper, /MID-BUILD-EDIT/, "edits during the build stay out");
+  // My license and the third-party notices ship inside the bundle.
+  const resources = join(t, "dist/release/arm64/VoDCA.app/Contents/Resources");
+  assert.match(readFileSync(join(resources, "LICENSE"), "utf8"), /COMMITTED-LICENSE/);
+  assert.match(
+    readFileSync(join(resources, "THIRD_PARTY_NOTICES.md"), "utf8"),
+    /COMMITTED-NOTICES/,
+  );
   assert.equal(readFileSync(join(t, "dist/release/COMMIT"), "utf8").trim(), head);
 });
