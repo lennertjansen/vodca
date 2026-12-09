@@ -52,7 +52,7 @@ enum FirstLaunch {
         let menuTitle: String
         let title: String
         let text: String
-        /// The first button is the default one, and the one that acts.
+        /// The first button is the one that acts; the last one does nothing.
         let buttons: [String]
     }
 

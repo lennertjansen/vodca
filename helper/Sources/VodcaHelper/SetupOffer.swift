@@ -38,16 +38,26 @@ final class SetupOffer {
         guard !presenting else { return }
         presenting = true
         defer { presenting = false }
-        let alert = NSAlert()
-        alert.messageText = offer.title
-        alert.informativeText = offer.text
-        for b in offer.buttons { alert.addButton(withTitle: b) }
-        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        guard Self.alert(for: offer).runModal() == .alertFirstButtonReturn else { return }
         switch state {
         case .needsSetup(let cli): runSetup(cli: cli)
         case .translocated: exit(0)
         case .managed, .setUp: break
         }
+    }
+
+    /// No default button: the alert takes focus at launch, and a Return meant for another app must
+    /// not start setup or quit. Escape is Later, which also holds the focus.
+    static func alert(for offer: FirstLaunch.Offer) -> NSAlert {
+        let alert = NSAlert()
+        alert.messageText = offer.title
+        alert.informativeText = offer.text
+        for title in offer.buttons { alert.addButton(withTitle: title).keyEquivalent = "" }
+        if let later = alert.buttons.last {
+            later.keyEquivalent = "\u{1b}"
+            alert.window.initialFirstResponder = later
+        }
+        return alert
     }
 
     private func runSetup(cli: String) {
