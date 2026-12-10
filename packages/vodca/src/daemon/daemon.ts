@@ -205,7 +205,10 @@ export class Daemon {
     if (!apiKey)
       throw new RpcFault(
         ErrorCode.providerAuth,
-        "no ElevenLabs API key: set ELEVENLABS_API_KEY or run vodca setup",
+        // Under launchd no shell environment reaches this process: only the Keychain counts.
+        this.env["VODCA_MANAGED"] === "1"
+          ? "no ElevenLabs API key in the Keychain: run vodca setup"
+          : "no ElevenLabs API key: run vodca setup to store one in the Keychain, or set ELEVENLABS_API_KEY for this vodca daemon run",
       );
     const opts = {
       apiKey,

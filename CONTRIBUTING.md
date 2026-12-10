@@ -19,6 +19,8 @@ cd helper && swift build && swift test
 
 ## Running it for real from a checkout
 
+The app has to be code signed: macOS ties the Accessibility grant to the signature. With a Developer ID Application certificate in your Keychain:
+
 ```sh
 pnpm build:bin                                  # dist/vodca
 helper=$(packaging/build-app.sh)               # dist/VoDCA.app: menu bar app + player, Developer ID signed
@@ -28,7 +30,22 @@ helper=$(packaging/build-app.sh)               # dist/VoDCA.app: menu bar app + 
 ./dist/vodca doctor
 ```
 
-The ElevenLabs key comes from `ELEVENLABS_API_KEY` or the Keychain item `vodca` / `elevenlabs`. Undo with the matching `uninstall` commands.
+`packaging/build-app.sh` stops without that certificate. Without one, build an ad-hoc signed app instead, with the CLI inside it:
+
+```sh
+packaging/release.sh --unsigned --arch "$(uname -m)"
+bin="dist/release-unsigned/$(uname -m)/VoDCA.app/Contents/MacOS"
+"$bin/vodca" daemon install
+"$bin/vodca" helper install                     # finds vodca-helper next to it
+"$bin/vodca" hooks install claude-code
+"$bin/vodca" doctor
+```
+
+Limits of the ad-hoc build: its signature is just the hash of that build, so macOS sees every rebuild as a different app and the Accessibility grant does not survive one. Grant it again after each rebuild (and remove the stale entry in System Settings). Only speak-selection needs the grant; everything else works without it. It is not notarized either, so it is for the Mac that built it, not for handing to someone else.
+
+The ElevenLabs key: a daemon running under launchd, which is what `daemon install` and `vodca setup` give you, finds it only in the Keychain item `vodca` / `elevenlabs`. `vodca setup` stores it there; so does `security add-generic-password -U -s vodca -a elevenlabs -w`, which asks for it. `ELEVENLABS_API_KEY` works only for a daemon you start by hand with `vodca daemon run`, in that same shell.
+
+Undo with the matching `uninstall` commands.
 
 ## Conventions
 
