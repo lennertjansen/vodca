@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { sandbox as base } from "./sandbox.ts";
@@ -67,4 +67,21 @@ test("uninstall --purge removes data", () => {
   const u = s.run(["uninstall", "--purge"]);
   assert.equal(u.code, 0, u.err);
   assert.equal(existsSync(join(s.home, "vodca", "inbox")), false);
+});
+
+test("setup refuses an app macOS runs from a translocated path, before writing anything", () => {
+  const s = sandbox();
+  const dir = join(s.home, "AppTranslocation", "0B1F", "d", "VoDCA.app", "Contents", "MacOS");
+  mkdirSync(dir, { recursive: true });
+  const helper = join(dir, "vodca-helper");
+  writeFileSync(helper, "#!/bin/sh\nexit 0\n");
+  chmodSync(helper, 0o755);
+
+  const r = s.run(["setup", "--yes", "--helper", helper]);
+  assert.equal(r.code, 1);
+  assert.match(r.err, /Move VoDCA\.app to the Applications folder/);
+  assert.equal(r.out, "", "no step ran");
+  assert.equal(existsSync(join(s.home, "Library", "LaunchAgents")), false);
+  assert.equal(existsSync(s.keyFile), false, "the key was not stored either");
+  assert.equal(existsSync(s.log), false, "launchctl was never called");
 });

@@ -26,6 +26,11 @@ export function selfCommand(): string[] {
   return [exe, resolve(script)];
 }
 
+/** App Translocation: macOS runs an app opened from a download out of a random read-only path. */
+export function isTranslocated(path: string): boolean {
+  return path.includes("/AppTranslocation/");
+}
+
 /** VoDCA.app next to the CLI (M7), else the bare helper binary. */
 export function defaultHelperPath(): string {
   const [exe] = selfCommand();

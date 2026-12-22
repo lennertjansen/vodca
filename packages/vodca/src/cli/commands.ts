@@ -36,7 +36,7 @@ const USAGE = `usage:
   vodca helper install [--bin path]|uninstall|start|restart|stop|status
   vodca hooks install|uninstall|status <agent>   claude-code, codex, cursor, opencode
   vodca hooks status            every agent
-  vodca setup [--yes] [--key-stdin] [--helper path]   key, daemon, app, agent hooks, Accessibility
+  vodca setup [--yes] [--key-stdin] [--helper path]   key, daemon, app, PATH, agent hooks, Accessibility
   vodca restart                 restart the daemon and the app on the installed build
   vodca uninstall [--purge]     remove hooks and launch agents; --purge also data and key
   vodca doctor                  check the daemon, the app, the key and the hooks
