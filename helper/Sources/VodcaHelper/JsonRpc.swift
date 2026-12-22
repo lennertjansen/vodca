@@ -54,32 +54,41 @@ final class JsonRpcConnection {
     }
 
     func request(_ method: String, _ params: Params? = nil, completion: @escaping (Result<Any?, RpcFailure>) -> Void) {
+        guard isOpen else {
+            completion(.failure(RpcFailure(code: -1, message: "connection not open")))
+            return
+        }
         let id = nextId
         nextId += 1
-        pending[id] = completion
         var msg: [String: Any] = ["jsonrpc": "2.0", "id": id, "method": method]
         if let params { msg["params"] = params }
-        send(msg)
+        guard send(msg) else {
+            completion(.failure(RpcFailure(code: -1, message: "could not encode request")))
+            return
+        }
+        pending[id] = completion
     }
 
     func notify(_ method: String, _ params: Params? = nil) {
         var msg: [String: Any] = ["jsonrpc": "2.0", "method": method]
         if let params { msg["params"] = params }
-        send(msg)
+        _ = send(msg)
     }
 
     func respond(id: Any, result: Any) {
-        send(["jsonrpc": "2.0", "id": id, "result": result])
+        _ = send(["jsonrpc": "2.0", "id": id, "result": result])
     }
 
     func fail(id: Any, code: Int, message: String) {
-        send(["jsonrpc": "2.0", "id": id, "error": ["code": code, "message": message]])
+        _ = send(["jsonrpc": "2.0", "id": id, "error": ["code": code, "message": message]])
     }
 
-    private func send(_ obj: [String: Any]) {
-        guard isOpen, var data = try? JSONSerialization.data(withJSONObject: obj) else { return }
+    @discardableResult
+    private func send(_ obj: [String: Any]) -> Bool {
+        guard isOpen, var data = try? JSONSerialization.data(withJSONObject: obj) else { return false }
         data.append(0x0A)
         connection.send(content: data, completion: .contentProcessed { _ in })
+        return true
     }
 
     private func receive() {

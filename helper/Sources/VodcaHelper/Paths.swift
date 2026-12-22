@@ -5,11 +5,13 @@ struct Paths {
     let socket: String
 
     static func resolve(env: [String: String] = ProcessInfo.processInfo.environment) -> Paths {
+        let dir: String
         if let home = env["VODCA_HOME"], !home.isEmpty {
-            return Paths(socket: home + "/vodcad.sock")
+            dir = home
+        } else {
+            dir = FileManager.default.homeDirectoryForCurrentUser.path + "/Library/Application Support/vodca"
         }
-        let support = FileManager.default.homeDirectoryForCurrentUser.path + "/Library/Application Support/vodca"
-        let preferred = support + "/vodcad.sock"
+        let preferred = dir + "/vodcad.sock"
         if preferred.utf8.count <= 103 { return Paths(socket: preferred) }
         return Paths(socket: NSTemporaryDirectory() + "vodca-\(getuid()).sock")
     }

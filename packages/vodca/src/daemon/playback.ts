@@ -204,46 +204,63 @@ export class PlaybackController {
   }
 
   pause(): Promise<void> {
-    return this.serial(async () => {
-      const s = this.session;
-      const st = this.o.state.get().playback.status;
-      if (!s || s.done || (st !== "playing" && st !== "loading")) return;
-      await s.sink.pause(s.id);
-      this.persistNow();
-    });
+    return this.serial(() => this.doPause());
+  }
+
+  private async doPause(): Promise<void> {
+    const s = this.session;
+    const st = this.o.state.get().playback.status;
+    if (!s || s.done || (st !== "playing" && st !== "loading")) return;
+    await s.sink.pause(s.id);
+    this.persistNow();
   }
 
   /** Never automatic. Replays from the anchor whenever the sink no longer holds the audio. */
   resume(): Promise<void> {
-    return this.serial(async () => {
-      const pb = this.o.state.get().playback;
-      const s = this.session;
-      if (s && !s.done) {
-        if (pb.status === "paused" && pb.paused_reason === "user") {
-          await s.sink.resume(s.id);
-          return;
-        }
-        if (pb.status === "paused" || pb.status === "error") {
-          const a = this.anchor && this.anchor.itemId === s.item.id ? this.anchor : null;
-          await s.sink.resume(s.id);
-          this.startFeed(s, a?.segment ?? 0, a?.text_cp ?? 0, true);
-        }
-        return;
-      }
-      if (pb.status !== "paused" && pb.status !== "error") return;
-      const a = this.anchor;
-      const item = a ? this.o.getItem(a.itemId) : undefined;
-      if (!a || !item) return;
-      const { itemId: _, ...from } = a;
-      await this.doPlay(item, from);
-    });
+    return this.serial(() => this.doResume());
   }
 
-  toggle(): Promise<"paused" | "resumed" | "none"> {
-    const st = this.o.state.get().playback.status;
-    if (st === "playing" || st === "loading") return this.pause().then(() => "paused" as const);
-    if (st === "paused" || st === "error") return this.resume().then(() => "resumed" as const);
-    return Promise.resolve("none");
+  private async doResume(): Promise<void> {
+    const pb = this.o.state.get().playback;
+    const s = this.session;
+    if (s && !s.done) {
+      if (pb.status === "paused" && pb.paused_reason === "user") {
+        await s.sink.resume(s.id);
+        return;
+      }
+      if (pb.status === "paused" || pb.status === "error") {
+        const a = this.anchor && this.anchor.itemId === s.item.id ? this.anchor : null;
+        await s.sink.resume(s.id);
+        this.startFeed(s, a?.segment ?? 0, a?.text_cp ?? 0, true);
+      }
+      return;
+    }
+    if (pb.status !== "paused" && pb.status !== "error") return;
+    const a = this.anchor;
+    const item = a ? this.o.getItem(a.itemId) : undefined;
+    if (!a || !item) return;
+    const { itemId: _, ...from } = a;
+    await this.doPlay(item, from);
+  }
+
+  toggle(
+    fallback?: () => { item: Item; from?: Anchor | undefined } | null,
+  ): Promise<"paused" | "resumed" | "started" | "none"> {
+    return this.serial(async () => {
+      const st = this.o.state.get().playback.status;
+      if (st === "playing" || st === "loading") {
+        await this.doPause();
+        return "paused";
+      }
+      if (st === "paused" || st === "error") {
+        await this.doResume();
+        return "resumed";
+      }
+      const pick = fallback?.();
+      if (!pick) return "none";
+      await this.doPlay(pick.item, pick.from);
+      return "started";
+    });
   }
 
   /**
