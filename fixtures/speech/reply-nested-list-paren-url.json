@@ -5,31 +5,31 @@
       "heading": false
     },
     {
-      "text": "PR #9 changes the app name to \"HabitLog\" and switches internal names to lowercase habitlog. When the installer next runs, it:",
+      "text": "PR #9 changes the tool's name to \"Shrink\" and switches internal names to lowercase shrink. When the installer next runs, it:",
       "heading": false
     },
     {
-      "text": "removes the old background services (launchd agents),",
+      "text": "removes the old command (imgsmall),",
       "heading": false
     },
     {
-      "text": "moves your database and logs to the new location.",
+      "text": "moves your presets and cache to the new location.",
       "heading": false
     },
     {
-      "text": "Unit tests (23) and browser tests (6) pass.",
+      "text": "Unit tests (23) and golden image tests (6) pass.",
       "heading": false
     },
     {
-      "text": "GitHub repo is renamed to someuser habitlog, and the local repo's remote points at the new URL. Old URLs redirect.",
+      "text": "GitHub repo is renamed to someuser shrink, and the local repo's remote points at the new URL. Old URLs redirect.",
       "heading": false
     },
     {
-      "text": "Local folder is still habit tracker. The background services run straight from that folder, so renaming it before #9 is merged would take the app down. Once you merge #9, I'll rename the folder to habitlog and re-run the installer from there. That last step moves your data.",
+      "text": "Local folder is still imgsmall. The watch script runs straight from that folder, so renaming it before #9 is merged would stop the thumbnails from updating. Once you merge #9, I'll rename the folder to shrink and re-run the installer from there. That last step moves your presets.",
       "heading": false
     },
     {
-      "text": "After that, Chrome's install menu will say \"Install HabitLog...\". This session's working directory is the old folder path, so start a new Claude session in habitlog after the move.",
+      "text": "After that, the help text will say \"Shrink 2.0\". This terminal's working directory is the old folder path, so open a new terminal in shrink after the move.",
       "heading": false
     },
     {

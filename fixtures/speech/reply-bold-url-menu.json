@@ -1,0 +1,32 @@
+{
+  "blocks": [
+    {
+      "text": "There's nothing to start: the dev server is already running in the background and restarts on its own whenever a file changes. Just open localhost port 3000 in Chrome.",
+      "heading": false
+    },
+    {
+      "text": "To get the recipe site as an app with its own window and Dock icon:",
+      "heading": false
+    },
+    {
+      "text": "Open localhost port 3000 in Chrome.",
+      "heading": false
+    },
+    {
+      "text": "menu, Cast, save and share, Install Pantry...",
+      "heading": false
+    },
+    {
+      "text": "Optional: right-click its Dock icon, Options, Keep in Dock.",
+      "heading": false
+    },
+    {
+      "text": "After that you can open it from the Dock, Spotlight (\"Pantry\"), or by clicking the 18:30 meal reminder. Right now clicking the reminder opens a browser tab, because the app isn't installed yet.",
+      "heading": false
+    },
+    {
+      "text": "I've pulled #8 onto main. That change only affects new accounts, so there's nothing to migrate.",
+      "heading": false
+    }
+  ]
+}

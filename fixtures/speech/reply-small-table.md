@@ -1,14 +1,14 @@
-Codex has reviewed PR #2. PRs #3 and #4 still need a review.
+PR #2 has been tested by hand. PRs #3 and #4 still need a look.
 
-| PR | Status | Codex brief |
+| PR | Status | Test notes |
 |---|---|---|
-| #2 daemon ingest | Reviewed, all findings fixed | Optional re-check, see below |
-| #3 playback | Not reviewed | `.local/review/04-playback/brief.md` |
-| #4 seek and speed | Not reviewed | `.local/review/05-transport/brief.md` |
-| Spec | Not reviewed | `.local/review/02-spec/brief.md` |
+| #2 link creation | Tested, all bugs fixed | Optional second pass, see below |
+| #3 click stats | Not tested | `docs/notes/click-stats.md` |
+| #4 custom slugs and expiry | Not tested | `docs/notes/custom-slugs.md` |
+| API reference | Not proofread | `docs/api/reference.md` |
 
-For #2, I'd have Codex check the four fix commits before you merge, since some of them changed real behavior. Point it at `.local/review/03-daemon-ingest/` and ask it to confirm each accepted finding is resolved by commits `505e2d0..297cf30`. That's a short pass, not a full review.
+For #2, I'd run through the four fix commits before you merge, since some of them changed real behavior. Open `docs/notes/link-creation/` and confirm each reported bug is gone in commits `3fa91c2..d08e4b7`. That's a short pass, not a full test round.
 
-Do #3 before #4, because #4 builds on #3. A finding in #3 could change #4.
+Do #3 before #4, because #4 builds on #3. A bug in #3 could change #4.
 
-The spec review matters less now, since most of it is already built. It's still worth doing before M3, so the hotkey and selected-text work builds on a checked foundation.
+The API reference matters less now, since most of it is already built. It's still worth proofreading before the bulk import, so that work builds on a checked foundation.

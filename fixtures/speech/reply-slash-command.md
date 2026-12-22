@@ -1,1 +1,1 @@
-The handoff is saved, so the next session can pick up M4 from `.local/roadmap.md`. Use `/exit` to close this session.
+The notes are saved, so you can pick up the importer from `docs/TODO.md` tomorrow. Type `/quit` to close the REPL.

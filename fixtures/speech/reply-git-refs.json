@@ -1,11 +1,11 @@
 {
   "blocks": [
     {
-      "text": "I added data to .gitignore, committed it as 6d55c51 Ignore data, and pushed to origin main (your fork, someuser cs336 assignment1), not the Stanford upstream. data no longer shows up in git status.",
+      "text": "I added samples to .gitignore, committed it as 9a41f0c Ignore samples, and pushed to origin main (your fork, someuser csvport), not the upstream repo. samples no longer shows up in git status.",
       "heading": false
     },
     {
-      "text": "The commit only includes .gitignore. Your modified cs336 assignment1 basics.pdf is still uncommitted, since I didn't know whether you meant to change it.",
+      "text": "The commit only includes .gitignore. Your modified orders 2024 export.csv is still uncommitted, since I didn't know whether you meant to change it.",
       "heading": false
     }
   ]

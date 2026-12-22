@@ -1,13 +1,13 @@
-The app is installed and running at http://localhost:4747 with your 19 imported attempts. It starts automatically at login.
+The dashboard is set up and running at http://localhost:5173 with your 19 saved cities. It starts automatically at login.
 
-**The 7:00 reminder isn't working yet.** macOS blocks notifications from `terminal-notifier`, the helper the reminder uses so that clicking a notification opens the app. The script currently crashes when that happens. PR #7 makes it fall back to a plain notification you can't click; I tested the fallback and it fired.
+**The 6:00 forecast isn't working yet.** macOS blocks notifications from `alert-sender`, the small program the forecast uses so that clicking a notification opens the dashboard. The script currently crashes when that happens. PR #7 makes it fall back to a plain notification you can't click; I tested the fallback and it fired.
 
 **What you need to do:**
-1. **Merge #6** (spreadsheet import). I resolved the conflict and it's mergeable now, with all tests passing. Your data is already imported, so this only adds the script to `main`.
-2. **Merge #7** (notification fallback), so tomorrow's 7:00 run can't crash. Then tell me or run `npm run install-agent` to pick it up.
-3. **Allow notifications for terminal-notifier** in System Settings > Notifications > terminal-notifier. Once allowed, clicking the notification opens the app. Check it with `! terminal-notifier -message test`.
-4. **Install the app in Chrome:** open http://localhost:4747, then ⋮ > Cast, save and share > Install page as app. That gives it its own window and Dock icon.
+1. **Merge #6** (city import). I resolved the conflict and it's mergeable now, with all tests passing. Your cities are already imported, so this only adds the script to `main`.
+2. **Merge #7** (notification fallback), so tomorrow's 6:00 run can't crash. Then tell me or run `npm run install-service` to pick it up.
+3. **Allow notifications for alert-sender** in System Settings > Notifications > alert-sender. Once allowed, clicking the notification opens the dashboard. Check it with `! alert-sender -message test`.
+4. **Install the dashboard in Chrome:** open http://localhost:5173, then ⋮ > Cast, save and share > Install page as app. That gives it its own window and Dock icon.
 
-Today you have 4 redos due: Process Tasks Using Servers, Diameter of Binary Tree, LRU Cache and Reverse Linked List. Your streak shows 1 day and goes up once you log something today.
+Today you have 4 alerts active: wind in Bergen, rain in Porto, frost in Calgary and heat in Seville. The rain chance for your home city shows 80% and updates once the next forecast arrives.
 
-If I keep working in this repo, I'll do it in a separate copy of it (a git worktree). The server and the 7:00 job run straight from this folder, so switching branches here would change the live app.
+If I keep working in this repo, I'll do it in a separate copy of it (a git worktree). The server and the 6:00 job run straight from this folder, so switching branches here would change the live dashboard.

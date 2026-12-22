@@ -1,23 +1,23 @@
 {
   "blocks": [
     {
-      "text": "All 19 rows from your sheet are now in the app's database at db.sqlite. They resolved to the right LeetCode problems, except Design Hash Table, which is a NeetCode-only problem and keeps your Medium (37.5%).",
+      "text": "All 19 rows from your spreadsheet are now in the app's database at db.sqlite. They resolved to the right recipes, except Lemon Drizzle Cake, which is a hand-written entry and keeps your Medium difficulty (37.5%).",
       "heading": false
     },
     {
-      "text": "The first time you open Today, 4 redos will be due:",
+      "text": "The first time you open This Week, 4 meals will be due:",
       "heading": false
     },
     {
-      "text": "Process Tasks Using Servers and Diameter of Binary Tree, overdue since 29 Sep",
+      "text": "Roast Chicken with Leeks and Mushroom Risotto, overdue since 29 Sep",
       "heading": false
     },
     {
-      "text": "LRU Cache and Reverse Linked List, overdue since 7 Oct (their dates were guessed from the row above)",
+      "text": "Fish Pie and Lentil Soup, overdue since 7 Oct (their dates were guessed from the row above)",
       "heading": false
     },
     {
-      "text": "Find Pivot Index and Range Sum Query - Immutable come due tomorrow (14 Oct).",
+      "text": "Tomato Tart and Chili - Slow Cooker come due tomorrow (14 Oct).",
       "heading": false
     },
     {
@@ -25,7 +25,7 @@
       "heading": false
     },
     {
-      "text": "Next: merge #4, #5 and #6 and tell me. If #6 conflicts on package.json, I'll rebase it. Then I'll run npm run install agent. After that, open localhost port 4747 in Chrome and use menu, Cast, save and share, Install page as app to give it its own window and Dock icon.",
+      "text": "Next: merge #4, #5 and #6 and tell me. If #6 conflicts on package.json, I'll rebase it. Then I'll run npm run install service. After that, open localhost port 3000 in Chrome and use menu, Cast, save and share, Install page as app to give it its own window and Dock icon.",
       "heading": false
     }
   ]

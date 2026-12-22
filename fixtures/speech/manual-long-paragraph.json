@@ -1,7 +1,7 @@
 {
   "blocks": [
     {
-      "text": "When an agent finishes a reply, the hook drops it into a local inbox and nothing plays until I ask for it. Pressing play renders the markdown into something worth listening to: code blocks are skipped, lists become short sentences, and links keep only their text. The daemon then streams speech from ElevenLabs one segment at a time, so stopping early never pays for audio I did not hear. Rewinding replays audio that already exists without another request. Speeding up happens locally in the helper, which keeps the pitch natural instead of sounding like a chipmunk. Everything runs as two small background processes that start with the login session.",
+      "text": "When someone creates a short link, the server stores the target in Postgres and nothing is cached until the first visit. Following the link looks up the slug and answers with a redirect: expired links get an error page, private links ask for a sign-in, and everything else goes straight to the target. The server then records the click in a queue one batch at a time, so a slow database never delays a visitor who only wants the redirect. Repeat visits are served from the cache without another query. Counting happens in a background worker, which keeps the totals accurate instead of dropping clicks under load. Everything runs as two small processes that start with the machine.",
       "heading": false
     }
   ]

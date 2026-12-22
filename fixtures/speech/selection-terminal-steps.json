@@ -1,0 +1,20 @@
+{
+  "blocks": [
+    {
+      "text": "To get the coverage view running:",
+      "heading": false
+    },
+    {
+      "text": "Close the dialog with Cancel. Don't click Install, because that adds pip.",
+      "heading": false
+    },
+    {
+      "text": "Reload the window (Cmd+Shift+P, then \"Developer: Reload Window\") so VS Code notices the new package.",
+      "heading": false
+    },
+    {
+      "text": "Pick .venv (Python 3.12.4) as the interpreter and run the tests.",
+      "heading": false
+    }
+  ]
+}
