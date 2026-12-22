@@ -13,6 +13,6 @@
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>LSUIElement</key><true/>
   <key>NSHighResolutionCapable</key><true/>
-  <key>NSHumanReadableCopyright</key><string>Apache-2.0</string>
+  <key>NSHumanReadableCopyright</key><string>Copyright 2026 Lennert Jansen. Apache-2.0 license.</string>
 </dict>
 </plist>
