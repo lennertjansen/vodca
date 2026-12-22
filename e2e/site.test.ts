@@ -55,14 +55,14 @@ test("nothing is loaded from another host: the only absolute URLs are GitHub lin
   );
 });
 
-test("the install command and both downloads are on the page", () => {
+test("the install command and latest release download link are on the page", () => {
   assert.ok(html.includes("brew install --cask lennertjansen/vodca/vodca"));
   assert.ok(html.includes("vodca setup"));
   const hrefs = attrs("href");
-  for (const arch of ["arm64", "x86_64"]) {
-    const url = `https://github.com/lennertjansen/vodca/releases/latest/download/VoDCA-${arch}.zip`;
-    assert.ok(hrefs.includes(url), `missing download link ${url}`);
-  }
+  assert.ok(
+    hrefs.includes("https://github.com/lennertjansen/vodca/releases/latest"),
+    "missing latest release link",
+  );
   // The copy button copies exactly the two commands.
   const copy = /data-copy="([^"]*)"/.exec(html)?.[1]?.replace(/&#10;/g, "\n");
   assert.equal(copy, "brew install --cask lennertjansen/vodca/vodca\nvodca setup");

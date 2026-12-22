@@ -312,7 +312,7 @@ h1 {
 .hero-visual::before {
   content: "";
   position: absolute;
-  inset: -40px -30px 10px;
+  inset: -40px 0 10px;
   background:
     radial-gradient(closest-side at 30% 40%, rgba(102, 217, 255, 0.2), transparent),
     radial-gradient(closest-side at 72% 62%, rgba(140, 115, 255, 0.26), transparent);
@@ -711,10 +711,6 @@ kbd {
   color: var(--muted);
 }
 
-.by {
-  margin-left: auto;
-}
-
 /* Narrow screens */
 
 @media (max-width: 940px) {
@@ -816,11 +812,6 @@ kbd {
   table:not(.keys) td:last-child {
     padding-top: 4px;
     border-top: 0;
-  }
-
-  .by {
-    margin-left: 0;
-    width: 100%;
   }
 }
 
