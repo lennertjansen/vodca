@@ -29,23 +29,25 @@ test("characters and credits are separate, billed failures and aborts count, rej
     assert.equal(pruneLedger(p, now), 1);
     assert.equal(pruneLedger(p, now), 0);
     assert.equal(readFileSync(p, "utf8").trim().split("\n").length, 4);
-    assert.deepEqual(
-      addUsage(
-        { chars_today: 10, chars_month: 20, credits_today: 1, credits_month: 2 },
-        {
-          ts: today,
-          item_id: "01A",
-          segment: 0,
-          chars: 5,
-          credits: 3,
-          request_id: null,
-          status: "ok",
-          ttfb_ms: null,
-          total_ms: 1,
-        },
-      ),
-      { chars_today: 15, chars_month: 25, credits_today: 4, credits_month: 5 },
-    );
+    const base = { chars_today: 10, chars_month: 20, credits_today: 1, credits_month: 2 };
+    const sample = {
+      ts: today,
+      item_id: "01A",
+      segment: 0,
+      chars: 5,
+      credits: 3,
+      request_id: null,
+      status: "ok" as const,
+      ttfb_ms: null,
+      total_ms: 1,
+    };
+    assert.deepEqual(addUsage(base, sample), {
+      chars_today: 15,
+      chars_month: 25,
+      credits_today: 4,
+      credits_month: 5,
+    });
+    assert.deepEqual(addUsage(base, { ...sample, status: "rejected" }), base);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

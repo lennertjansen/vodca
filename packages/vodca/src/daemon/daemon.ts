@@ -523,7 +523,11 @@ export class Daemon {
   maintain(): void {
     this.inbox.prune();
     this.spool.pruneQuarantine();
-    pruneLedger(this.paths.usage, this.now());
+    try {
+      pruneLedger(this.paths.usage, this.now());
+    } catch (e) {
+      this.log.warn("usage: ledger prune failed", { error: String(e) });
+    }
     this.currentUsage();
     const latest = this.inbox.latest()?.id ?? null;
     if (this.state.get().latest_item_id !== latest)
