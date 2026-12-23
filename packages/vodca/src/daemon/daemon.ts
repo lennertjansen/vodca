@@ -52,6 +52,8 @@ export interface DaemonOptions {
   upgrade?: { path: string; everyMs: number };
   /** Test seam: shorter backoff than spec 05's 0.5/1/2/4 s. */
   retryDelaysMs?: number[];
+  /** Test seam: clock for daily/monthly usage rollovers. */
+  now?: () => Date;
 }
 
 export class DaemonAlreadyRunning extends Error {
@@ -86,6 +88,8 @@ export class Daemon {
   private helperConn: Connection | null = null;
   private readonly releaseLock: () => void;
   private readonly maintenanceIntervalMs: number;
+  private readonly now: () => Date;
+  private usageDay: string;
   private maintenance: NodeJS.Timeout | null = null;
   private upgradeWatch: UpgradeWatch | null = null;
   private stopping: Promise<void> | null = null;
@@ -103,6 +107,8 @@ export class Daemon {
     if (!lock.ok) throw new DaemonAlreadyRunning(lock.pid);
     this.releaseLock = lock.release;
     this.maintenanceIntervalMs = opts.maintenanceIntervalMs ?? 3_600_000;
+    this.now = opts.now ?? (() => new Date());
+    this.usageDay = localDay(this.now());
     for (const dir of [
       opts.paths.spool,
       opts.paths.quarantine,
@@ -143,12 +149,12 @@ export class Daemon {
       cache: new SegmentCache(opts.paths.cache),
       log: opts.log,
       usagePath: opts.paths.usage,
-      onUsage: () => this.state.update((s) => ({ ...s, usage: usageTotals(opts.paths.usage) })),
+      onUsage: () => this.refreshUsage(),
       provider: () => this.getProvider(),
       voice: () => this.config.tts.voice,
       model: () => this.config.tts.model,
       dailyBudget: () => this.config.limits.daily_char_budget,
-      usage: () => this.state.get().usage,
+      usage: () => this.currentUsage(),
       ...(opts.retryDelaysMs ? { retryDelaysMs: opts.retryDelaysMs } : {}),
     });
     this.playback = new PlaybackController({
@@ -170,7 +176,7 @@ export class Daemon {
         const st = this.state.get().playback.status;
         return st === "idle" || st === "ended";
       },
-      charsToday: () => this.state.get().usage.chars_today,
+      charsToday: () => this.currentUsage().chars_today,
       getItem: (id) => this.inbox.get(id),
       playIfIdle: async (item) => {
         try {
@@ -192,7 +198,7 @@ export class Daemon {
       ...s,
       playback: { ...s.playback, rate: this.config.playback.rate },
       latest_item_id: latest?.id ?? null,
-      usage: usageTotals(opts.paths.usage),
+      usage: usageTotals(opts.paths.usage, this.now()),
     }));
     this.state.on("change", (s) => this.server.broadcast("state", s));
     this.registerMethods();
@@ -233,7 +239,10 @@ export class Daemon {
 
   private registerMethods(): void {
     const s = this.server;
-    s.on("status", () => this.state.get());
+    s.on("status", () => {
+      this.currentUsage();
+      return this.state.get();
+    });
     s.on("subscribe", (_p, conn) => {
       conn.subscribed = true;
       return { ok: true };
@@ -319,14 +328,15 @@ export class Daemon {
       return this.state.get();
     });
     // Play/pause: never interrupts. With nothing playing or paused, the latest agent reply,
-    // resuming where it was left.
+    // resuming where it was left. Decided inside the playback queue so it never races a play.
     s.on("toggle", async () => {
-      const r = await this.playback.toggle();
-      if (r === "none") {
-        const reply = this.inbox.latestReply();
-        if (!reply) throw new RpcFault(ErrorCode.noItem, "no agent reply yet");
-        await this.startPlayback(reply, this.resumePoint(reply));
-      }
+      const r = await this.wrapPlayback(() =>
+        this.playback.toggle(() => {
+          const reply = this.inbox.latestReply();
+          return reply ? { item: reply, from: this.resumePoint(reply) } : null;
+        }),
+      );
+      if (r === "none") throw new RpcFault(ErrorCode.noItem, "no agent reply yet");
       return this.state.get();
     });
     // Read latest reply: always the newest agent reply, from the start, replacing whatever plays.
@@ -416,9 +426,9 @@ export class Daemon {
     });
   }
 
-  private async startPlayback(item: Item, from?: Anchor): Promise<void> {
+  private async wrapPlayback<T>(fn: () => Promise<T>): Promise<T> {
     try {
-      await this.playback.play(item, from);
+      return await fn();
     } catch (e) {
       if (e instanceof NoSinkError)
         throw new RpcFault(ErrorCode.noSink, "no audio sink connected, is vodca-helper running?");
@@ -429,6 +439,10 @@ export class Daemon {
         );
       throw e;
     }
+  }
+
+  private startPlayback(item: Item, from?: Anchor): Promise<void> {
+    return this.wrapPlayback(() => this.playback.play(item, from));
   }
 
   private registerSink(conn: Connection): { ok: true } {
@@ -484,10 +498,23 @@ export class Daemon {
     this.log.info("config reloaded", { config: this.paths.config });
   }
 
+  private refreshUsage(): void {
+    const now = this.now();
+    this.usageDay = localDay(now);
+    this.state.update((s) => ({ ...s, usage: usageTotals(this.paths.usage, now) }));
+  }
+
+  /** Recomputes usage when the local calendar day rolls over, so a daily cap resets at midnight. */
+  private currentUsage() {
+    if (localDay(this.now()) !== this.usageDay) this.refreshUsage();
+    return this.state.get().usage;
+  }
+
   /** Retention on an idle daemon, and keep latest_item_id pointing at something that exists. */
   maintain(): void {
     this.inbox.prune();
     this.spool.pruneQuarantine();
+    this.currentUsage();
     const latest = this.inbox.latest()?.id ?? null;
     if (this.state.get().latest_item_id !== latest)
       this.state.update((s) => ({ ...s, latest_item_id: latest }));
@@ -538,6 +565,10 @@ export class Daemon {
     })();
     return this.stopping;
   }
+}
+
+function localDay(d: Date): string {
+  return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
 }
 
 function str(p: unknown, key: string): string | null {

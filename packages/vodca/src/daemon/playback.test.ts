@@ -524,3 +524,37 @@ test("review 15: retire waits for a play in progress, and no play starts after i
   assert.equal(await t.ctl.retire(), true);
   await assert.rejects(t.play(it), RestartingError);
 });
+
+test("toggle waits for an in-flight play and never interrupts it with a fallback", async () => {
+  const t = setup();
+  const a = item("first item", "01A");
+  const b = item("fallback reply", "01B");
+  const p = t.play(a);
+  // Toggle arrives while play(a) is queued: it must pause a, not start b.
+  const toggled = t.ctl.toggle(() => ({ item: b }));
+  await p;
+  assert.equal(await toggled, "paused");
+  assert.equal(t.state.get().playback.item_id, "01A");
+  assert.equal(t.state.get().playback.status, "paused");
+});
+
+test("rapid double toggle while idle starts once and then pauses", async () => {
+  const t = setup();
+  const reply = item("reply text", "01R");
+  const first = t.ctl.toggle(() => ({ item: reply }));
+  const second = t.ctl.toggle(() => ({ item: reply }));
+  assert.equal(await first, "started");
+  assert.equal(await second, "paused");
+  assert.equal(t.state.get().playback.item_id, "01R");
+  assert.equal(t.state.get().playback.status, "paused");
+});
+
+test("permanent 4xx provider errors are not retried", async () => {
+  const provider = new FakeProvider({
+    onRequest: () => new ProviderError("error", "elevenlabs 404: voice not found", 404, true),
+  });
+  const t = setup({ provider, retryDelaysMs: [5, 5, 5, 5] });
+  await t.play(item("Bad voice id."));
+  await until(() => t.state.get().playback.status === "error");
+  assert.equal(provider.requests.length, 1);
+});

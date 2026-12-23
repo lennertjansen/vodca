@@ -103,6 +103,7 @@ test("truncated stream and garbage both raise provider errors, abort stops the s
 test("classify separates quota from rate limits", async () => {
   const { classify } = await import("./elevenlabs.ts");
   assert.equal(classify(401, ""), "auth");
+  assert.equal(classify(403, ""), "auth");
   assert.equal(classify(429, '{"detail":{"status":"quota_exceeded"}}'), "quota");
   assert.equal(classify(429, '{"detail":{"status":"too_many_concurrent_requests"}}'), "limit");
   assert.equal(classify(503, ""), "error");

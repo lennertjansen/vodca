@@ -229,10 +229,11 @@ final class HelperClient {
                 Log.error("hotkeys.get failed")
                 return
             }
-            self.skipSeconds = obj["skip_seconds"] as? Double ?? 10
+            let skip = Wire.double(obj["skip_seconds"]) ?? 10
             let bindings = HelperClient.actionOrder.map { (action: $0, chord: map[$0] ?? "") }
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
+                self.skipSeconds = skip
                 if self.hotkeys == nil {
                     self.hotkeys = Hotkeys { [weak self] action, pressed in
                         // Selection capture waits for the chord to come up: a copy sent while ⌃⌥⌘ are
@@ -242,7 +243,9 @@ final class HelperClient {
                 }
                 let statuses = self.hotkeys?.register(bindings) ?? []
                 for s in statuses where !s.ok { Log.warn("hotkey not registered", ["action": s.action, "chord": s.chord, "error": s.error ?? ""]) }
-                let trusted = Selection.isTrusted(prompt: true)
+                // Never pop up the system Accessibility modal on connect or config reload: only
+                // prompt when the user presses speak_selection (or runs vodca setup).
+                let trusted = Selection.isTrusted(prompt: false)
                 self.queue.async {
                     self.hotkeyStatus = statuses
                     self.accessibility = trusted

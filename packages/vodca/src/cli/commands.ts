@@ -5,7 +5,7 @@ import { isLoaded, readPlistRoot, stopAgent } from "../platform/launchd.ts";
 import { createLogger, levelFromEnv } from "../platform/log.ts";
 import { resolvePaths } from "../platform/paths.ts";
 import { VERSION } from "../version.ts";
-import { readAll, runHook } from "./hook.ts";
+import { readAll } from "./hook.ts";
 import {
   DAEMON_LABEL,
   daemonCommand,
@@ -56,19 +56,6 @@ export async function main(argv: string[]): Promise<number> {
   const [cmd, ...rest] = argv;
   const paths = resolvePaths();
   switch (cmd) {
-    case "hook": {
-      const agent = rest[0];
-      if (!agent) {
-        err("vodca hook: missing agent");
-        return 0;
-      }
-      try {
-        await runHook(agent, rest.slice(1), paths, process.stdin);
-      } catch (e) {
-        err(`vodca hook: ${String(e)}`);
-      }
-      return 0;
-    }
     case "daemon": {
       const code = daemonCommand(rest[0], paths, { out, err });
       return code === 2 ? daemon(rest[0]) : code;

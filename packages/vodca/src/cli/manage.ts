@@ -56,9 +56,11 @@ export function daemonCommand(sub: string | undefined, paths: Paths, io: Out): n
       io.out(r.message);
       return r.ok ? 0 : 1;
     }
-    case "uninstall":
-      io.out(uninstallAgent(DAEMON_LABEL).message);
-      return 0;
+    case "uninstall": {
+      const r = uninstallAgent(DAEMON_LABEL);
+      (r.ok ? io.out : io.err)(r.message);
+      return r.ok ? 0 : 1;
+    }
     case "start": {
       const r = startAgent(DAEMON_LABEL);
       io.out(r.message);
@@ -97,9 +99,11 @@ export function helperCommand(
       io.out(r.message);
       return r.ok ? 0 : 1;
     }
-    case "uninstall":
-      io.out(uninstallAgent(HELPER_LABEL).message);
-      return 0;
+    case "uninstall": {
+      const r = uninstallAgent(HELPER_LABEL);
+      (r.ok ? io.out : io.err)(r.message);
+      return r.ok ? 0 : 1;
+    }
     case "start":
     case "restart": {
       const r = startAgent(HELPER_LABEL);

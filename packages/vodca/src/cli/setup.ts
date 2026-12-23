@@ -271,6 +271,7 @@ async function waitForAccessibility(
 export function restartAll(io: Out): number {
   const root = process.env["VODCA_HOME"] ?? "";
   let any = false;
+  let failed = false;
   for (const [label, name] of [
     [DAEMON_LABEL, "daemon"],
     [HELPER_LABEL, "app"],
@@ -279,10 +280,13 @@ export function restartAll(io: Out): number {
     any = true;
     const r = startAgent(label);
     if (r.ok) io.out(`${name.padEnd(9)} ${r.message}`);
-    else io.err(`${name.padEnd(9)} ${r.message}`);
+    else {
+      failed = true;
+      io.err(`${name.padEnd(9)} ${r.message}`);
+    }
   }
   if (!any) io.out("nothing to restart: run vodca setup");
-  return 0;
+  return failed ? 1 : 0;
 }
 
 export interface UninstallOptions {
@@ -379,7 +383,13 @@ function promptHidden(question: string): Promise<string> {
           resolve(value);
           return;
         }
-        if (ch === "\u0003") process.exit(130);
+        if (ch === "\u0003") {
+          stdin.setRawMode?.(false);
+          stdin.pause();
+          stdin.off("data", onData);
+          process.stdout.write("\n");
+          process.exit(130);
+        }
         if (ch === "\u007f") value = value.slice(0, -1);
         else value += ch;
       }

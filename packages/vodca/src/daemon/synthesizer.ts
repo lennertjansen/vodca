@@ -172,7 +172,10 @@ export class Synthesizer {
               meta?.ttfbMs ?? null,
               t0,
             );
-          const retryable = (err.kind === "limit" || err.kind === "error") && buf.frames === 0;
+          const clientError =
+            err.status !== null && err.status >= 400 && err.status < 500 && err.status !== 429;
+          const retryable =
+            !clientError && (err.kind === "limit" || err.kind === "error") && buf.frames === 0;
           if (retryable && attempt < delays.length && !signal.aborted) {
             this.o.log.info("synthesis retry", {
               item: piece.itemId,

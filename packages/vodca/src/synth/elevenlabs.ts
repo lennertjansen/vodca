@@ -167,9 +167,9 @@ function numberOrNull(v: string | null): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
-/** 401/402 and quota-shaped bodies are not worth retrying; other 429s and 5xx are. */
+/** 401/402/403 and quota-shaped bodies are not worth retrying; 429s and 5xx are. */
 export function classify(status: number, body: string): ProviderErrorKind {
-  if (status === 401 || status === 402) return "auth";
+  if (status === 401 || status === 402 || status === 403) return "auth";
   const detail = body.toLowerCase();
   if (/insufficient_credits|quota_exceeded|quota|credits/.test(detail)) return "quota";
   if (status === 429) return "limit";
