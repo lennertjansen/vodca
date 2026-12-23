@@ -77,6 +77,7 @@ final class HelperClient {
                 p.store.show = show
                 p.store.rateSteps = steps
                 p.store.skipSeconds = skip
+                p.updateSkipIntervals()
             }
         }
     }

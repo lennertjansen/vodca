@@ -1,4 +1,5 @@
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
+import { writeAtomic } from "../platform/fs.ts";
 
 /** One line per provider attempt. Spec 05. */
 export interface LedgerEntry {
@@ -56,4 +57,39 @@ export function usageTotals(path: string, now = new Date()): UsageTotals {
 
 export function appendLedger(path: string, e: LedgerEntry): void {
   appendFileSync(path, `${JSON.stringify(e)}\n`, { mode: 0o600 });
+}
+
+/** Increments in-memory totals for a newly written entry without re-reading the ledger. */
+export function addUsage(t: UsageTotals, e: LedgerEntry): UsageTotals {
+  if (e.status === "rejected") return t;
+  const credits = e.credits ?? 0;
+  return {
+    chars_today: t.chars_today + e.chars,
+    chars_month: t.chars_month + e.chars,
+    credits_today: t.credits_today + credits,
+    credits_month: t.credits_month + credits,
+  };
+}
+
+/** Drops ledger entries older than the start of the current month. Rewrites only when something goes. */
+export function pruneLedger(path: string, now = new Date()): number {
+  if (!existsSync(path)) return 0;
+  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
+  const kept: string[] = [];
+  let dropped = 0;
+  for (const line of readFileSync(path, "utf8").split("\n")) {
+    if (!line.trim()) continue;
+    let ts = Number.NaN;
+    try {
+      ts = Date.parse((JSON.parse(line) as Partial<LedgerEntry>).ts ?? "");
+    } catch {
+      dropped++;
+      continue;
+    }
+    if (!Number.isFinite(ts) || ts < monthStart) dropped++;
+    else kept.push(line);
+  }
+  if (dropped === 0) return 0;
+  writeAtomic(path, kept.length ? `${kept.join("\n")}\n` : "");
+  return dropped;
 }

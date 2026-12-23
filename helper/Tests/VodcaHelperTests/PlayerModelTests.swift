@@ -33,6 +33,11 @@ final class PlayerModelTests: XCTestCase {
         XCTAssertEqual(h.word.map { String(String.UnicodeScalarView(scalars[$0])) }, "ship")
         let ns = Transcript.nsRange(text, h.word!)
         XCTAssertEqual((text as NSString).substring(with: ns), "ship")
+        // Between words: sentence is still found, word is nil.
+        let space = Array(text.unicodeScalars).firstIndex(of: " ")!
+        let between = Transcript.highlight(text, at: space)
+        XCTAssertNil(between.word)
+        XCTAssertEqual(Transcript.highlight("", at: 0).sentence, 0..<0)
     }
 
     func testStateAndItemDecode() throws {

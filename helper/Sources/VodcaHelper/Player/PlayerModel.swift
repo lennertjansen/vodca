@@ -124,22 +124,22 @@ enum Transcript {
     /// What to highlight in a segment at code point `cp`: the sentence and the word containing it,
     /// as code point ranges. The word is nil between words.
     static func highlight(_ text: String, at cp: Int) -> (sentence: Range<Int>, word: Range<Int>?) {
-        let scalars = Array(text.unicodeScalars)
-        let at = min(max(cp, 0), max(scalars.count - 1, 0))
-        func ranges(_ unit: NLTokenUnit) -> [Range<Int>] {
+        let u = text.unicodeScalars
+        let count = u.count
+        guard count > 0 else { return (0..<0, nil) }
+        let at = min(max(cp, 0), count - 1)
+        let idx = u.index(u.startIndex, offsetBy: at)
+        func token(_ unit: NLTokenUnit) -> Range<Int>? {
             let tok = NLTokenizer(unit: unit)
             tok.string = text
-            var out: [Range<Int>] = []
-            tok.enumerateTokens(in: text.startIndex..<text.endIndex) { r, _ in
-                let lo = text.unicodeScalars.distance(from: text.unicodeScalars.startIndex, to: r.lowerBound)
-                let hi = text.unicodeScalars.distance(from: text.unicodeScalars.startIndex, to: r.upperBound)
-                out.append(lo..<hi)
-                return true
-            }
-            return out
+            let r = tok.tokenRange(at: idx)
+            guard !r.isEmpty else { return nil }
+            let lo = u.distance(from: u.startIndex, to: r.lowerBound)
+            let hi = lo + u.distance(from: r.lowerBound, to: r.upperBound)
+            return lo..<hi
         }
-        let sentence = ranges(.sentence).first { $0.contains(at) } ?? 0..<scalars.count
-        let word = ranges(.word).first { $0.contains(at) }
+        let sentence = token(.sentence) ?? 0..<count
+        let word = token(.word)
         return (sentence, word)
     }
 

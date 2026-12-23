@@ -197,10 +197,16 @@ final class PlayerController: NSObject, NSMenuDelegate {
             return .success
         }
         c.stopCommand.addTarget { [weak self] _ in self?.store.stop(); return .success }
-        c.skipForwardCommand.preferredIntervals = [NSNumber(value: store.skipSeconds)]
-        c.skipBackwardCommand.preferredIntervals = [NSNumber(value: store.skipSeconds)]
+        updateSkipIntervals()
         c.skipForwardCommand.addTarget { [weak self] _ in self?.store.forward(); return .success }
         c.skipBackwardCommand.addTarget { [weak self] _ in self?.store.back(); return .success }
+    }
+
+    func updateSkipIntervals() {
+        let c = MPRemoteCommandCenter.shared()
+        let interval = [NSNumber(value: store.skipSeconds)]
+        c.skipForwardCommand.preferredIntervals = interval
+        c.skipBackwardCommand.preferredIntervals = interval
     }
 
     private func updateNowPlaying() {

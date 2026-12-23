@@ -98,7 +98,32 @@ export function loadConfig(path: string): LoadedConfig {
 }
 
 function unknownKeys(raw: unknown, schema: typeof ConfigSchema): string[] {
-  if (typeof raw !== "object" || raw === null) return [];
-  const known = new Set(Object.keys(schema.shape));
-  return Object.keys(raw).filter((k) => !known.has(k));
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return [];
+  const shape = schema.shape as Record<string, z.ZodType>;
+  const out: string[] = [];
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    const section = shape[key];
+    if (!section) {
+      out.push(key);
+      continue;
+    }
+    if (typeof value !== "object" || value === null || Array.isArray(value)) continue;
+    const inner = unwrapObject(section);
+    if (!inner) continue;
+    for (const sub of Object.keys(value as Record<string, unknown>)) {
+      if (!Object.hasOwn(inner.shape, sub)) out.push(`${key}.${sub}`);
+    }
+  }
+  return out;
+}
+
+function unwrapObject(t: z.ZodType): z.ZodObject<z.ZodRawShape> | null {
+  let cur: unknown = t;
+  while (cur && typeof cur === "object") {
+    if (cur instanceof z.ZodObject) return cur;
+    if ("unwrap" in cur && typeof (cur as { unwrap?: unknown }).unwrap === "function") {
+      cur = (cur as { unwrap(): unknown }).unwrap();
+    } else break;
+  }
+  return null;
 }

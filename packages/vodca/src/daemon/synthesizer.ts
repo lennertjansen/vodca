@@ -2,7 +2,7 @@ import type { Logger } from "../platform/log.ts";
 import { AudioBuffer } from "../synth/buffer.ts";
 import { SegmentCache } from "../synth/cache.ts";
 import { ProviderError, type SynthRequest, type TtsProvider } from "../synth/provider.ts";
-import { appendLedger, type UsageTotals } from "./usage.ts";
+import { appendLedger, type LedgerEntry, type UsageTotals } from "./usage.ts";
 
 export interface PieceRequest {
   itemId: string;
@@ -16,7 +16,7 @@ export interface SynthesizerOptions {
   cache: SegmentCache;
   log: Logger;
   usagePath: string;
-  onUsage?: () => void;
+  onUsage?: (entry: LedgerEntry) => void;
   provider: () => TtsProvider;
   voice: () => string;
   model: () => string;
@@ -214,7 +214,7 @@ export class Synthesizer {
     t0: number,
   ): void {
     try {
-      appendLedger(this.o.usagePath, {
+      const entry: LedgerEntry = {
         ts: new Date().toISOString(),
         item_id: piece.itemId,
         segment: piece.segment,
@@ -224,8 +224,9 @@ export class Synthesizer {
         status,
         ttfb_ms: ttfb === null ? null : Math.round(ttfb),
         total_ms: Math.round(performance.now() - t0),
-      });
-      this.o.onUsage?.();
+      };
+      appendLedger(this.o.usagePath, entry);
+      this.o.onUsage?.(entry);
     } catch (e) {
       this.o.log.warn("usage ledger write failed", { error: String(e) });
     }
