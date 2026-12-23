@@ -16,11 +16,11 @@ test("partial file overrides, unknown keys warn, invalid values fall back", () =
   const dir = mkdtempSync(join(tmpdir(), "vodca-cfg-"));
   try {
     const p = join(dir, "config.toml");
-    writeFileSync(p, '[tts]\nvoice = "abc"\n[nope]\nx = 1\n');
+    writeFileSync(p, '[tts]\nvoice = "abc"\nvoice_id = "typo"\n[nope]\nx = 1\n');
     const r = loadConfig(p);
     assert.equal(r.config.tts.voice, "abc");
     assert.equal(r.config.tts.model, "eleven_v4_turbo");
-    assert.deepEqual(r.warnings, ["config: unknown key nope"]);
+    assert.deepEqual(r.warnings, ["config: unknown key tts.voice_id", "config: unknown key nope"]);
     writeFileSync(p, "[playback]\nrate = 9\n");
     const bad = loadConfig(p);
     assert.equal(bad.config.playback.rate, 1);

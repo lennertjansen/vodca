@@ -33,7 +33,7 @@ import { Spool } from "./spool.ts";
 import { StateStore } from "./state.ts";
 import { Synthesizer } from "./synthesizer.ts";
 import { UpgradeWatch } from "./upgrade.ts";
-import { usageTotals } from "./usage.ts";
+import { addUsage, type LedgerEntry, pruneLedger, usageTotals } from "./usage.ts";
 
 export interface DaemonOptions {
   paths: Paths;
@@ -149,7 +149,7 @@ export class Daemon {
       cache: new SegmentCache(opts.paths.cache),
       log: opts.log,
       usagePath: opts.paths.usage,
-      onUsage: () => this.refreshUsage(),
+      onUsage: (entry) => this.recordUsage(entry),
       provider: () => this.getProvider(),
       voice: () => this.config.tts.voice,
       model: () => this.config.tts.model,
@@ -498,6 +498,15 @@ export class Daemon {
     this.log.info("config reloaded", { config: this.paths.config });
   }
 
+  private recordUsage(entry: LedgerEntry): void {
+    if (localDay(this.now()) !== this.usageDay) {
+      this.refreshUsage();
+      return;
+    }
+    if (entry.status === "rejected") return;
+    this.state.update((s) => ({ ...s, usage: addUsage(s.usage, entry) }));
+  }
+
   private refreshUsage(): void {
     const now = this.now();
     this.usageDay = localDay(now);
@@ -514,6 +523,11 @@ export class Daemon {
   maintain(): void {
     this.inbox.prune();
     this.spool.pruneQuarantine();
+    try {
+      pruneLedger(this.paths.usage, this.now());
+    } catch (e) {
+      this.log.warn("usage: ledger prune failed", { error: String(e) });
+    }
     this.currentUsage();
     const latest = this.inbox.latest()?.id ?? null;
     if (this.state.get().latest_item_id !== latest)
